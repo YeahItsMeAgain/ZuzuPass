@@ -142,7 +142,9 @@ function hasId(v: unknown): boolean {
 }
 
 function maskedCode(payload: string): string {
-  return `•••${payload.slice(-3)}`;
+  // Show the distinguishing tail (serial/licence digits), not the
+  // last-3 operator suffix which is identical on every bus.
+  return `••••${payload.slice(-8)}`;
 }
 
 function shortErrorText(message: string): string {
@@ -228,6 +230,7 @@ interface TicketSession {
 
 type CreateError =
   | { kind: "conflict"; message: string }
+  | { kind: "duplicate"; message: string }
   | { kind: "loggedout"; message: string }
   | { kind: "generic"; message: string };
 
@@ -1432,12 +1435,21 @@ export default function App() {
         );
       });
     } catch (e) {
-      const message = errorText(e);
+      const raw = errorText(e);
       diagNoteLine(
         "ticket",
-        `failed for ${profileSnapshot.label}: ${shortErrorText(message)}`,
+        `failed for ${profileSnapshot.label}: ${shortErrorText(raw)}`,
       );
-      if (
+      // Rust appends "; approval={...}" debug context to createRide
+      // failures — keep it in the journal, out of the user's face.
+      const message = raw.replace(/; approval=\{.*$/s, "");
+      if (raw.includes("twiceRideLastHourError")) {
+        setCreateError({
+          kind: "duplicate",
+          message:
+            "You already have a ticket for this ride — the same ride can't be validated twice within an hour. Your existing ticket is still active.",
+        });
+      } else if (
         message.includes("409") ||
         message.toUpperCase().includes("CONFLICT")
       ) {
@@ -1985,6 +1997,9 @@ export default function App() {
                       <div className="profile-text">
                         <div className="profile-label">{p.label}</div>
                         {meta ? <div className="profile-meta">{meta}</div> : null}
+                        <div className="profile-code">
+                          Code {maskedCode(p.payload)}
+                        </div>
                       </div>
                     </div>
                     <button
@@ -2682,6 +2697,36 @@ export default function App() {
                 </section>
               ) : null}
 
+              {createError?.kind === "duplicate" ? (
+                <section className="card error-card" role="alert">
+                  <h3 className="card-title">Ticket already created</h3>
+                  <p className="card-sub">{createError.message}</p>
+                  {ticketSession && !ticketDiscarded ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-block"
+                      onClick={() => setScreen("ticket")}
+                      disabled={!!busy}
+                    >
+                      Show existing ticket
+                    </button>
+                  ) : (
+                    <p className="hint">
+                      If you restarted the app, the QR code can&apos;t be
+                      shown again here — the ticket itself remains valid.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-block btn-after-primary"
+                    onClick={goHome}
+                    disabled={!!busy}
+                  >
+                    Back to saved buses
+                  </button>
+                </section>
+              ) : null}
+
               {createError?.kind === "loggedout" ? (
                 <section className="card error-card" role="alert">
                   <h3 className="card-title">Log in to create a ticket</h3>
@@ -2724,7 +2769,8 @@ export default function App() {
               {renderManualDisclosure()}
 
               {createError?.kind !== "loggedout" &&
-              createError?.kind !== "conflict" ? (
+              createError?.kind !== "conflict" &&
+              createError?.kind !== "duplicate" ? (
                 <div className="sticky-action">
                   {isCreating ? (
                     <>
