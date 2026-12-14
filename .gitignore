@@ -1,0 +1,44 @@
+# Node / frontend build output
+node_modules/
+dist/
+
+# Rust build output (each crate also has its own target dir by default)
+target/
+src-tauri/target/
+core/target/
+
+# Android build outputs (when the Android project is generated)
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/.gradle/
+local.properties
+*.apk
+*.aab
+
+# Logs
+*.log
+
+# Signing material and secrets — must never be committed
+*.jks
+*.keystore
+keystore.properties
+key.properties
+release.env
+*.env
+
+.DS_Store
+__pycache__/
+*.apk.sha256
+.env
+.env.*
+*.env.*
+*.p12
+*.pem
+*.key
+.kotlin/
+Thumbs.db
+Desktop.ini
+.idea/
+src-tauri/gen/android/buildSrc/build/
+src-tauri/gen/android/buildSrc/.gradle/
+src-tauri/gen/schemas/
+docs/archive/

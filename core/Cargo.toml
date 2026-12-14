@@ -1,0 +1,16 @@
+[package]
+name = "zuzu_core"
+version = "0.1.0"
+description = "Headless scan/base36/EAN-13 core for ZuzuPass"
+edition = "2024"
+
+[lib]
+name = "zuzu_core"
+path = "src/lib.rs"
+
+# Deliberately dependency-free: no Tauri, no Android, no network deps so
+# `cargo test` is fast and runs anywhere on the host (same rule as
+# KF32FPV / PocketLibrary `core/`).
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
