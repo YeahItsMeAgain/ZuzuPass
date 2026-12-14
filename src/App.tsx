@@ -794,12 +794,25 @@ export default function App() {
     // JPEG in-page first (lazy WASM chunk, only paid on HEIC picks).
     let workFile: Blob = file;
     try {
-      const { isHeic, heicTo } = await import("heic-to");
-      if (await isHeic(file)) {
+      const { isHeic, heicTo } = await import("heic-to/csp");
+      const byName =
+        /heic|heif/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
+      const detected = byName || (await isHeic(file).catch(() => false));
+      if (detected) {
+        diagNoteLine("scan", "image import: HEIC detected, transcoding");
         workFile = await heicTo({ blob: file, type: "image/jpeg", quality: 0.92 });
+        diagNoteLine(
+          "scan",
+          `image import: HEIC transcoded (${Math.round(workFile.size / 1024)} KB)`,
+        );
       }
-    } catch {
-      // Not HEIC (or transcoder unavailable): original file below.
+    } catch (e) {
+      // Transcoder unavailable/failed: original file paths below may
+      // still work; journal the reason instead of failing silently.
+      diagNoteLine(
+        "scan",
+        `image import: HEIC transcode failed: ${shortErrorText(errorText(e))}`,
+      );
     }
     try {
       let source: ImageBitmap | HTMLImageElement;
@@ -814,7 +827,11 @@ export default function App() {
         source = bitmap;
         srcW = bitmap.width;
         srcH = bitmap.height;
-      } catch {
+      } catch (e) {
+        diagNoteLine(
+          "scan",
+          `image import: bitmap decode failed: ${shortErrorText(errorText(e))}`,
+        );
         objectUrl = URL.createObjectURL(workFile);
         const img = await new Promise<HTMLImageElement>((resolve, reject) => {
           const el = new Image();
