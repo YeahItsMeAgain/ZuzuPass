@@ -195,6 +195,10 @@ fn profiles_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(data_dir(app)?.join("profiles.json"))
 }
 
+fn active_ticket_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(data_dir(app)?.join("active_ticket.json"))
+}
+
 fn load_tokens(app: &tauri::AppHandle, state: &AppState) -> Option<Tokens> {
     if let Some(t) = state.tokens.lock().unwrap().clone() {
         return Some(t);
@@ -743,6 +747,47 @@ mod commands {
         profiles.push(profile);
         write_json(&profiles_path(&app)?, &profiles)?;
         Ok(profiles)
+    }
+
+    /// Persist the currently active issued ticket ({profile, journeyQr,
+    /// timeLeftForActiveRide, date, createdAt}) so the QR survives app
+    /// restarts for the ride's whole validity window. Stored as plain
+    /// JSON in the app-private dir, same as profiles.
+    #[tauri::command]
+    pub fn save_active_ticket(
+        app: tauri::AppHandle,
+        ticket: serde_json::Value,
+    ) -> Result<(), String> {
+        if ticket
+            .get("journeyQr")
+            .and_then(|v| v.as_str())
+            .map(|s| s.is_empty())
+            .unwrap_or(true)
+        {
+            return Err("active ticket missing journeyQr".to_string());
+        }
+        write_json(&active_ticket_path(&app)?, &ticket)
+    }
+
+    #[tauri::command]
+    pub fn load_active_ticket(app: tauri::AppHandle) -> Result<Option<serde_json::Value>, String> {
+        let path = active_ticket_path(&app)?;
+        if !path.exists() {
+            return Ok(None);
+        }
+        match std::fs::read_to_string(&path) {
+            Ok(raw) => Ok(serde_json::from_str(&raw).ok()),
+            Err(e) => Err(format!("read active ticket: {e}")),
+        }
+    }
+
+    #[tauri::command]
+    pub fn clear_active_ticket(app: tauri::AppHandle) -> Result<(), String> {
+        let path = active_ticket_path(&app)?;
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|e| format!("clear active ticket: {e}"))?;
+        }
+        Ok(())
     }
 
     #[tauri::command]
@@ -1811,6 +1856,9 @@ pub fn run() {
             commands::save_profile,
             commands::delete_profile,
             commands::run_profile,
+            commands::save_active_ticket,
+            commands::load_active_ticket,
+            commands::clear_active_ticket,
             commands::list_operators,
             commands::suggest_bus_routes,
             commands::search_bus_routes,

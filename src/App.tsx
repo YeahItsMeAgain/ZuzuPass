@@ -550,6 +550,54 @@ export default function App() {
     ticketSessionRef.current = ticketSession;
   }, [ticketSession]);
 
+  // Restore a persisted active ticket on launch (survives restarts
+  // for the ride's validity window; cleared at expiry/discard).
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const stored = await platform.loadActiveTicket().catch(() => null);
+      if (cancelled || !stored?.journeyQr) return;
+      const session: TicketSession = {
+        profile: stored.profile,
+        result: {
+          approval: {
+            replyId: "",
+            messageId: "",
+            journeyAccessPointNumber: stored.profile.payload ?? "",
+            anotherRequestIsNeeded: false,
+          },
+          createRideRequest: null,
+          ticket: {
+            journeyQr: stored.journeyQr,
+            timeLeftForActiveRide: stored.timeLeftForActiveRide,
+            date: stored.date,
+          },
+          approvalRaw: null,
+          createRaw: null,
+        },
+        qrDataUrl: "",
+        createdAt: stored.createdAt,
+      };
+      if (ticketExpiry(session, Date.now()).expired) {
+        void platform.clearActiveTicket();
+        return;
+      }
+      setTicketSession(session);
+      void generateTicketQr(session);
+      void platform
+        .showTicketNotification(
+          stored.profile.label || "ZuzuPass ticket",
+          `${stored.profile.boardingPointName} → ${stored.profile.destinationName}`,
+        )
+        .then((status) => diagNoteLine("ticket", `notification restore: ${status}`))
+        .catch(() => {});
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Ticket screen is a fullscreen presentation (native immersive +
   // max brightness via the activity bridge; wake lock as backstop).
   useEffect(() => {
@@ -574,6 +622,7 @@ export default function App() {
   useEffect(() => {
     if (ticketSession && ticketExpiry(ticketSession, Date.now()).expired) {
       void platform.hideTicketNotification();
+      void platform.clearActiveTicket();
     }
   }, [ticketSession, now]);
 
@@ -1476,6 +1525,15 @@ export default function App() {
     setTicketSession(session);
     setScreen("ticket");
     void platform
+      .saveActiveTicket({
+        profile: profileSnapshot,
+        journeyQr: res.ticket.journeyQr,
+        timeLeftForActiveRide: res.ticket.timeLeftForActiveRide,
+        date: res.ticket.date,
+        createdAt,
+      })
+      .catch(() => {});
+    void platform
       .showTicketNotification(
         profileSnapshot.label || "ZuzuPass ticket",
         `${profileSnapshot.boardingPointName} → ${profileSnapshot.destinationName}`,
@@ -1595,6 +1653,7 @@ export default function App() {
   }
 
   function discardTicket() {
+    void platform.clearActiveTicket();
     void platform.hideTicketNotification();
     setTicketSession(null);
     setTicketDiscarded(true);

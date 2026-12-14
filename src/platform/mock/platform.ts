@@ -15,6 +15,7 @@ import type {
   Platform,
   RunResult,
   ScanInfo,
+  StoredActiveTicket,
   ValidatedPair,
 } from "../types";
 
@@ -215,6 +216,30 @@ export function createMockPlatform(): Platform {
         approvalRaw: { mock: true, approval },
         createRaw: { mock: true },
       };
+    },
+    // localStorage stands in for Rust app-private storage so mock
+    // restart-persistence survives page reloads in browser testing.
+    async saveActiveTicket(ticket: StoredActiveTicket): Promise<void> {
+      try {
+        window.localStorage.setItem("mock-active-ticket", JSON.stringify(ticket));
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    async loadActiveTicket(): Promise<StoredActiveTicket | null> {
+      try {
+        const raw = window.localStorage.getItem("mock-active-ticket");
+        return raw ? (JSON.parse(raw) as StoredActiveTicket) : null;
+      } catch {
+        return null;
+      }
+    },
+    async clearActiveTicket(): Promise<void> {
+      try {
+        window.localStorage.removeItem("mock-active-ticket");
+      } catch {
+        /* storage unavailable */
+      }
     },
     async listOperators(): Promise<Operator[]> {
       return [

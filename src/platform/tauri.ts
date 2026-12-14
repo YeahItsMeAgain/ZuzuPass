@@ -46,6 +46,7 @@ import type {
   Platform,
   RunResult,
   ScanInfo,
+  StoredActiveTicket,
   ValidatedPair,
 } from "./types";
 
@@ -92,6 +93,15 @@ export function createTauriPlatform(invoke: InvokeFn): Platform {
         createLon: createGps.lon,
         destinationOverride: destinationOverride ?? null,
       });
+    },
+    async saveActiveTicket(ticket: StoredActiveTicket): Promise<void> {
+      await invoke("save_active_ticket", { ticket });
+    },
+    async loadActiveTicket(): Promise<StoredActiveTicket | null> {
+      return invoke<StoredActiveTicket | null>("load_active_ticket");
+    },
+    async clearActiveTicket(): Promise<void> {
+      await invoke("clear_active_ticket");
     },
     async listOperators(): Promise<Operator[]> {
       return invoke<Operator[]>("list_operators");

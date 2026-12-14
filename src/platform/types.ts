@@ -107,6 +107,16 @@ export interface RunResult {
   createRaw: unknown;
 }
 
+/** Active issued ticket persisted on-device so the QR survives
+ * app restarts for the ride's validity window. */
+export interface StoredActiveTicket {
+  profile: BusProfile;
+  journeyQr: string;
+  timeLeftForActiveRide?: unknown;
+  date?: string;
+  createdAt: number;
+}
+
 export interface GpsFix {
   lat: number;
   lon: number;
@@ -146,6 +156,10 @@ export interface Platform {
     createGps: GpsFix,
     destinationOverride?: DestinationOverride,
   ): Promise<RunResult>;
+  /** Persist/clear the active ticket (survives restarts). */
+  saveActiveTicket(ticket: StoredActiveTicket): Promise<void>;
+  loadActiveTicket(): Promise<StoredActiveTicket | null>;
+  clearActiveTicket(): Promise<void>;
   /** PublicTransportOperator list (picker agencies). */
   listOperators(): Promise<Operator[]>;
   /** Nearby routes for an agency at a GPS fix (official picker lead-in). */

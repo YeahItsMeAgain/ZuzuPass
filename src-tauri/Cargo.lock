@@ -4979,7 +4979,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zuzu_core"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -4987,7 +4987,7 @@ dependencies = [
 
 [[package]]
 name = "zuzupass"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
