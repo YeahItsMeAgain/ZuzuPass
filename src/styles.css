@@ -1156,7 +1156,8 @@ select.input {
   z-index: 5;
   margin: 20px -4px 0;
   padding: 16px 4px calc(env(safe-area-inset-bottom, 0px) + 12px);
-  background: linear-gradient(to bottom, transparent, var(--bg) 35%);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 
 .sticky-action-sub {
@@ -1329,10 +1330,35 @@ select.input {
   background: var(--primary-soft);
 }
 
-.picker-route-line {
+.picker-route-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.picker-route-dir {
   font-size: 16px;
   font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.picker-route-dirmark {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-inline-end: 6px;
+}
+
+/* Hebrew stop names: paragraph direction follows the text itself,
+   so labels never reorder the wrong way around arrows/numbers. */
+.plaintext {
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 
 .picker-route-sub {

@@ -2296,14 +2296,26 @@ export default function App() {
                       type="button"
                       className={`picker-route${isSel ? " picker-route-selected" : ""}`}
                       aria-pressed={isSel}
+                      aria-label={`Line ${r.routeShortName || "—"}, from ${r.departureStation ?? "—"} to ${r.destinationStation ?? "—"}`}
                       onClick={() => void pickRoute(r)}
                       disabled={!!busy || stopsLoading}
                     >
-                      <span className="picker-route-line">
-                        Line {r.routeShortName || "—"}
+                      <span className="picker-route-head">
+                        <span className="route-plate">
+                          {r.routeShortName || "—"}
+                        </span>
+                        <span className="picker-route-dir">
+                          <span className="picker-route-dirmark">To</span>
+                          <span className="plaintext">
+                            {r.destinationStation ?? "—"}
+                          </span>
+                        </span>
                       </span>
                       <span className="picker-route-sub">
-                        {r.departureStation ?? "—"} → {r.destinationStation ?? "—"}
+                        <span className="picker-route-dirmark">From</span>
+                        <span className="plaintext">
+                          {r.departureStation ?? "—"}
+                        </span>
                       </span>
                     </button>
                   );
