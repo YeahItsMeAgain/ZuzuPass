@@ -15,6 +15,7 @@ import type {
   Platform,
   RunResult,
   ScanInfo,
+  ActiveRideTicket,
   StoredActiveTicket,
   ValidatedPair,
 } from "../types";
@@ -233,6 +234,10 @@ export function createMockPlatform(): Platform {
       } catch {
         return null;
       }
+    },
+    async fetchActiveRide(): Promise<ActiveRideTicket | null> {
+      // No server in the mock; local persistence covers restart tests.
+      return null;
     },
     async clearActiveTicket(): Promise<void> {
       try {

@@ -117,6 +117,21 @@ export interface StoredActiveTicket {
   createdAt: number;
 }
 
+/** Active ride recovered from rides/lastActiveRide (mirrors
+ * zuzu_core::ActiveRideTicket camelCase). */
+export interface ActiveRideTicket {
+  journeyQr: string;
+  timeLeftForActiveRide?: unknown;
+  date?: string;
+  boardingPointName: string;
+  boardingLat?: number;
+  boardingLon?: number;
+  destinationName: string;
+  destinationLat?: number;
+  destinationLon?: number;
+  routeShortName?: string;
+}
+
 export interface GpsFix {
   lat: number;
   lon: number;
@@ -160,6 +175,9 @@ export interface Platform {
   saveActiveTicket(ticket: StoredActiveTicket): Promise<void>;
   loadActiveTicket(): Promise<StoredActiveTicket | null>;
   clearActiveTicket(): Promise<void>;
+  /** Server-side active ride recovery (null when none/expired or
+   * the payload carries no journeyQr). */
+  fetchActiveRide(): Promise<ActiveRideTicket | null>;
   /** PublicTransportOperator list (picker agencies). */
   listOperators(): Promise<Operator[]>;
   /** Nearby routes for an agency at a GPS fix (official picker lead-in). */

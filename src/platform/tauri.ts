@@ -46,6 +46,7 @@ import type {
   Platform,
   RunResult,
   ScanInfo,
+  ActiveRideTicket,
   StoredActiveTicket,
   ValidatedPair,
 } from "./types";
@@ -99,6 +100,9 @@ export function createTauriPlatform(invoke: InvokeFn): Platform {
     },
     async loadActiveTicket(): Promise<StoredActiveTicket | null> {
       return invoke<StoredActiveTicket | null>("load_active_ticket");
+    },
+    async fetchActiveRide(): Promise<ActiveRideTicket | null> {
+      return invoke<ActiveRideTicket | null>("fetch_active_ride");
     },
     async clearActiveTicket(): Promise<void> {
       await invoke("clear_active_ticket");

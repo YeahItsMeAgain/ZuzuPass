@@ -14,11 +14,11 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager, State};
 use zuzu_core::{
-    BusProfile, BusRoute, BusStop, CreateRideArgs, Gps, JourneyApproval, Operator, Ticket,
-    ValidatedPair, base36_encode_str, create_ride_body, journey_access_point_body, parse_approval,
-    parse_operators, parse_route_list, parse_route_stops, parse_ticket, parse_validated,
-    search_params, stops_params, suggest_params, validate_scan as core_validate_scan,
-    validated_body,
+    ActiveRideTicket, BusProfile, BusRoute, BusStop, CreateRideArgs, Gps, JourneyApproval,
+    Operator, Ticket, ValidatedPair, base36_encode_str, create_ride_body,
+    journey_access_point_body, parse_active_ride, parse_approval, parse_operators,
+    parse_route_list, parse_route_stops, parse_ticket, parse_validated, search_params,
+    stops_params, suggest_params, validate_scan as core_validate_scan, validated_body,
 };
 
 const API_BASE: &str = "https://zuzu.prat.idf.il/api/";
@@ -1550,6 +1550,19 @@ mod commands {
         .await
     }
 
+    /// Recover the server-side active ride (official
+    /// GetActiveRideThunk: GET rides/lastActiveRide?languageCode=he,
+    /// dispatched at app-data load). Some only when the payload
+    /// carries a journeyQr.
+    #[tauri::command]
+    pub async fn fetch_active_ride(
+        app: tauri::AppHandle,
+        state: State<'_, AppState>,
+    ) -> Result<Option<ActiveRideTicket>, String> {
+        let v = authed_get(&app, &state, "rides/lastActiveRide?languageCode=he").await?;
+        Ok(parse_active_ride(&v))
+    }
+
     /// Official feature flags (fn15638 startup fetch of
     /// Object.values(ffNames); UPPER_SNAKE keys live-proven diag11).
     /// Fetched lazily once per session and cached - official loads
@@ -1859,6 +1872,7 @@ pub fn run() {
             commands::save_active_ticket,
             commands::load_active_ticket,
             commands::clear_active_ticket,
+            commands::fetch_active_ride,
             commands::list_operators,
             commands::suggest_bus_routes,
             commands::search_bus_routes,

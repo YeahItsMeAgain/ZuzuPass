@@ -337,6 +337,7 @@ export default function App() {
   const [diagError, setDiagError] = useState("");
   const [copiedDiag, setCopiedDiag] = useState<CopyState>("");
   const [diagKindFilter, setDiagKindFilter] = useState<string>("all");
+  const [recoverFailed, setRecoverFailed] = useState(false);
   const [diagSearch, setDiagSearch] = useState("");
 
   const loginCardRef = useRef<HTMLElement | null>(null);
@@ -550,47 +551,143 @@ export default function App() {
     ticketSessionRef.current = ticketSession;
   }, [ticketSession]);
 
+  // Adopt a recovered ticket (persisted storage, server fetch, or
+  // journal rescan) as the live session: regenerate QR, persist,
+  // re-post the ongoing notification. False when already expired.
+  function adoptRecoveredTicket(
+    profile: BusProfile,
+    ticket: { journeyQr: string; timeLeftForActiveRide?: unknown; date?: string },
+    createdAt: number,
+    via: string,
+  ): boolean {
+    const session: TicketSession = {
+      profile,
+      result: {
+        approval: {
+          replyId: "",
+          messageId: "",
+          journeyAccessPointNumber: profile.payload ?? "",
+          anotherRequestIsNeeded: false,
+        },
+        createRideRequest: null,
+        ticket: {
+          journeyQr: ticket.journeyQr,
+          timeLeftForActiveRide: ticket.timeLeftForActiveRide,
+          date: ticket.date,
+        },
+        approvalRaw: null,
+        createRaw: null,
+      },
+      qrDataUrl: "",
+      createdAt,
+    };
+    if (ticketExpiry(session, Date.now()).expired) return false;
+    setTicketSession(session);
+    setTicketDiscarded(false);
+    void generateTicketQr(session);
+    void platform
+      .saveActiveTicket({
+        profile,
+        journeyQr: ticket.journeyQr,
+        timeLeftForActiveRide: ticket.timeLeftForActiveRide,
+        date: ticket.date,
+        createdAt,
+      })
+      .catch(() => {});
+    void platform
+      .showTicketNotification(
+        profile.label || "ZuzuPass ticket",
+        `${profile.boardingPointName} → ${profile.destinationName}`,
+      )
+      .then((status) => diagNoteLine("ticket", `notification ${via}: ${status}`))
+      .catch(() => {});
+    return true;
+  }
+
+  // Server recovery via rides/lastActiveRide (official
+  // GetActiveRideThunk). Works only when that payload carries a
+  // journeyQr; profile matched from saved buses when possible.
+  async function restoreActiveRideFromServer(): Promise<boolean> {
+    const t = await platform.fetchActiveRide().catch(() => null);
+    if (!t?.journeyQr) return false;
+    const match =
+      profiles.find(
+        (p) =>
+          p.routeShortName &&
+          t.routeShortName &&
+          p.routeShortName === t.routeShortName &&
+          p.destinationName === t.destinationName,
+      ) ??
+      profiles.find(
+        (p) => p.routeShortName && t.routeShortName && p.routeShortName === t.routeShortName,
+      );
+    const profile: BusProfile = match ?? {
+      id: "active-ride",
+      label: t.routeShortName ? `Line ${t.routeShortName}` : "Active ride",
+      payload: "",
+      boardingPointName: t.boardingPointName,
+      destinationName: t.destinationName,
+      destinationLat: t.destinationLat ?? 0,
+      destinationLon: t.destinationLon ?? 0,
+      routeShortName: t.routeShortName,
+      departureStopName: t.boardingPointName || undefined,
+      boardingLat: t.boardingLat,
+      boardingLon: t.boardingLon,
+    };
+    const parsedDate = t.date ? Date.parse(t.date) : NaN;
+    const createdAt = Number.isFinite(parsedDate) ? parsedDate : Date.now();
+    const ok = adoptRecoveredTicket(
+      profile,
+      {
+        journeyQr: t.journeyQr,
+        timeLeftForActiveRide: t.timeLeftForActiveRide,
+        date: t.date,
+      },
+      createdAt,
+      "server-recovery",
+    );
+    if (ok) diagNoteLine("ticket", "active ticket recovered from server");
+    return ok;
+  }
+
+  async function doRecoverActiveRide() {
+    setRecoverFailed(false);
+    try {
+      await runBusy("Recovering ticket…", async () => {
+        const ok = await restoreActiveRideFromServer();
+        if (ok) {
+          setScreen("ticket");
+        } else {
+          setRecoverFailed(true);
+        }
+      });
+    } catch {
+      setRecoverFailed(true);
+    }
+  }
+
   // Restore a persisted active ticket on launch (survives restarts
   // for the ride's validity window; cleared at expiry/discard).
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const stored = await platform.loadActiveTicket().catch(() => null);
-      if (cancelled || !stored?.journeyQr) return;
-      const session: TicketSession = {
-        profile: stored.profile,
-        result: {
-          approval: {
-            replyId: "",
-            messageId: "",
-            journeyAccessPointNumber: stored.profile.payload ?? "",
-            anotherRequestIsNeeded: false,
-          },
-          createRideRequest: null,
-          ticket: {
-            journeyQr: stored.journeyQr,
-            timeLeftForActiveRide: stored.timeLeftForActiveRide,
-            date: stored.date,
-          },
-          approvalRaw: null,
-          createRaw: null,
-        },
-        qrDataUrl: "",
-        createdAt: stored.createdAt,
-      };
-      if (ticketExpiry(session, Date.now()).expired) {
-        void platform.clearActiveTicket();
+      if (cancelled) return;
+      if (!stored?.journeyQr) {
+        await restoreActiveRideFromServer();
         return;
       }
-      setTicketSession(session);
-      void generateTicketQr(session);
-      void platform
-        .showTicketNotification(
-          stored.profile.label || "ZuzuPass ticket",
-          `${stored.profile.boardingPointName} → ${stored.profile.destinationName}`,
-        )
-        .then((status) => diagNoteLine("ticket", `notification restore: ${status}`))
-        .catch(() => {});
+      const ok = adoptRecoveredTicket(
+        stored.profile,
+        {
+          journeyQr: stored.journeyQr,
+          timeLeftForActiveRide: stored.timeLeftForActiveRide,
+          date: stored.date,
+        },
+        stored.createdAt,
+        "restore",
+      );
+      if (!ok) void platform.clearActiveTicket();
     })();
     return () => {
       cancelled = true;
@@ -1616,6 +1713,60 @@ export default function App() {
           (await refreshGps());
         const summary = await platform.diagRunProbes(fix ?? { lat: 0, lon: 0 });
         setDiagSummary(summary);
+      });
+    } catch (e) {
+      setDiagError(errorText(e));
+    } finally {
+      await loadDiag();
+    }
+  }
+
+  // Safety net: rescan this process's journal for the last
+  // createRide 200 response (it contains journeyQr) and restore
+  // that ticket. Only works until the app process restarts.
+  async function doRecoverFromJournal() {
+    setDiagError("");
+    setDiagSummary("");
+    try {
+      await runBusy("Recovering ticket…", async () => {
+        for (const e of [...diagEntries].reverse()) {
+          if (!e.message.includes("createRide") || !e.message.includes("200")) continue;
+          const m = e.message.match(/"journeyQr"\s*:\s*"([^"]+)"/);
+          if (!m) continue;
+          const tl = e.message.match(/"TimeLeftForActiveInMs"\s*:\s*(\d+)/);
+          const dt = e.message.match(/"date"\s*:\s*"([^"]+)"/);
+          const createdLine = [...diagEntries]
+            .reverse()
+            .find((x) => x.kind === "ticket" && x.message.startsWith("created for "));
+          const label = createdLine?.message.slice("created for ".length);
+          const profile =
+            profiles.find((p) => p.label === label) ??
+            profiles[profiles.length - 1];
+          if (!profile) {
+            throw new Error(
+              "no saved bus to attach the recovered ticket to — add one first (Home → Add a bus)",
+            );
+          }
+          const createdAt = dt ? Date.parse(dt[1]) : Date.now();
+          const ok = adoptRecoveredTicket(
+            profile,
+            {
+              journeyQr: m[1],
+              timeLeftForActiveRide: tl ? Number(tl[1]) : undefined,
+              date: dt?.[1],
+            },
+            Number.isFinite(createdAt) ? createdAt : Date.now(),
+            "journal-recovery",
+          );
+          if (!ok) throw new Error("recovered ticket is already expired");
+          setDiagSummary(
+            "Active ticket recovered from the log. Home shows it — tap Show ticket.",
+          );
+          return;
+        }
+        throw new Error(
+          "no created ticket found in the current log (the log resets when the app restarts)",
+        );
       });
     } catch (e) {
       setDiagError(errorText(e));
@@ -2770,10 +2921,28 @@ export default function App() {
                       Show existing ticket
                     </button>
                   ) : (
-                    <p className="hint">
-                      If you restarted the app, the QR code can&apos;t be
-                      shown again here — the ticket itself remains valid.
-                    </p>
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-block"
+                        onClick={() => void doRecoverActiveRide()}
+                        disabled={!!busy}
+                      >
+                        Recover active ticket from server
+                      </button>
+                      {recoverFailed ? (
+                        <p className="hint">
+                          No active ticket could be recovered from the
+                          server (it may have expired, or the server
+                          doesn&apos;t return the QR for it).
+                        </p>
+                      ) : (
+                        <p className="hint">
+                          Looks up your active ride on the server and
+                          shows its QR again.
+                        </p>
+                      )}
+                    </>
                   )}
                   <button
                     type="button"
@@ -3088,6 +3257,18 @@ export default function App() {
                 ? "Copy failed — long-press an entry to select it"
                 : "Copy diagnostics JSON"}
           </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-block btn-after-primary"
+            onClick={() => void doRecoverFromJournal()}
+            disabled={!!busy || diagEntries.length === 0}
+          >
+            Recover active ticket from log
+          </button>
+          <p className="hint">
+            Rescans this session&apos;s log for the last created
+            ticket&apos;s QR (only until the app restarts).
+          </p>
 
           <div className="diag-head-row">
             <h3 className="diag-head">Log</h3>

@@ -311,6 +311,87 @@ pub fn parse_ticket(v: &Value) -> Result<Ticket, String> {
     })
 }
 
+/// Active-ride fields recovered from `rides/lastActiveRide` (see
+/// parse_active_ride). Raw values stay loose (numbers or strings).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveRideTicket {
+    pub journey_qr: String,
+    pub time_left_for_active_ride: Option<Value>,
+    pub date: Option<String>,
+    pub boarding_point_name: String,
+    pub boarding_lat: Option<f64>,
+    pub boarding_lon: Option<f64>,
+    pub destination_name: String,
+    pub destination_lat: Option<f64>,
+    pub destination_lon: Option<f64>,
+    pub route_short_name: Option<String>,
+}
+
+fn find_object_with_key<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    match v {
+        Value::Object(map) => {
+            if map.contains_key(key) {
+                return Some(v);
+            }
+            map.values().find_map(|c| find_object_with_key(c, key))
+        }
+        Value::Array(items) => items.iter().find_map(|c| find_object_with_key(c, key)),
+        _ => None,
+    }
+}
+
+fn coord_of(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+/// Parse a `rides/lastActiveRide` response (official thunk fn8701 reads
+/// data.activeRide + TimeLeftForActiveInMs + date). Returns Some only
+/// when the payload actually carries a journeyQr — the server may omit
+/// it, in which case the QR is not recoverable server-side.
+pub fn parse_active_ride(v: &Value) -> Option<ActiveRideTicket> {
+    let journey_qr = find_string(v, "journeyQr")?;
+    if journey_qr.trim().is_empty() {
+        return None;
+    }
+    let ar =
+        find_object_with_key(v, "boardingPoint").or_else(|| find_object_with_key(v, "journeyQr"));
+    let name_of = |key: &str| -> String {
+        let from_obj = ar.and_then(|o| o.get(key)).and_then(|x| {
+            x.as_str().map(|s| s.to_owned()).or_else(|| {
+                x.as_object()
+                    .and_then(|m| m.get("description"))
+                    .and_then(|d| d.as_str())
+                    .map(|s| s.to_owned())
+            })
+        });
+        from_obj.or_else(|| find_string(v, key)).unwrap_or_default()
+    };
+    let coord = |key: &str| -> Option<f64> {
+        ar.and_then(|o| o.get(key))
+            .and_then(coord_of)
+            .or_else(|| find_number(v, key).and_then(|n| coord_of(&n)))
+    };
+    Some(ActiveRideTicket {
+        journey_qr,
+        time_left_for_active_ride: find_number(v, "TimeLeftForActiveInMs")
+            .or_else(|| find_number(v, "TimeLeftForActiveRide")),
+        date: find_string(v, "date").or_else(|| find_string(v, "rideDate")),
+        boarding_point_name: name_of("boardingPoint"),
+        // Live field is misspelled in the official client too (fn8701).
+        boarding_lat: coord("bordingPointLat").or_else(|| coord("boardingPointLat")),
+        boarding_lon: coord("bordingPointLon").or_else(|| coord("boardingPointLon")),
+        destination_name: name_of("address"),
+        destination_lat: coord("destinationLat"),
+        destination_lon: coord("destinationLon"),
+        route_short_name: find_string(v, "routeShortName"),
+    })
+}
+
 fn find_number(v: &Value, key: &str) -> Option<Value> {
     match v {
         Value::Object(map) => {
@@ -680,5 +761,21 @@ mod tests {
             .expect("dispatch-shaped");
         assert_eq!(t2.journey_qr, "XYZ");
         assert!(parse_ticket(&json!({"data":{}})).is_err());
+    }
+
+    #[test]
+    fn parse_active_ride_live_shape() {
+        // fn8701 response shape: data.{activeRide, TimeLeftForActiveInMs, date}
+        let v = json!({"data":{"activeRide":{"boardingPoint":"תחנה מרכזית כפ''ס/רציפים","bordingPointLat":"32.17416","bordingPointLon":34.914979,"address":"ת. רכבת תל אביב - סבידור/הורדה","destinationLat":32.082844,"destinationLon":"34.796637","routeShortName":"575","rideType":1,"journeyQr":"ABC123QR"},"TimeLeftForActiveInMs":28000000,"date":"2026-01-01T00:00:00.000Z"}});
+        let t = parse_active_ride(&v).unwrap();
+        assert_eq!(t.journey_qr, "ABC123QR");
+        assert_eq!(t.time_left_for_active_ride, Some(json!(28000000)));
+        assert_eq!(t.boarding_point_name, "תחנה מרכזית כפ''ס/רציפים");
+        assert_eq!(t.boarding_lat, Some(32.17416));
+        assert_eq!(t.destination_name, "ת. רכבת תל אביב - סבידור/הורדה");
+        assert_eq!(t.destination_lat, Some(32.082844));
+        assert_eq!(t.route_short_name.as_deref(), Some("575"));
+        // No journeyQr anywhere -> not recoverable server-side.
+        assert!(parse_active_ride(&json!({"data":{"activeRide":{"boardingPoint":"x"}}})).is_none());
     }
 }

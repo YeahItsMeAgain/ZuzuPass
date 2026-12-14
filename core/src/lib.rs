@@ -21,8 +21,8 @@ pub use base36::{
 };
 pub use ean13::{ean13_check_digit, valid_ean13};
 pub use journey::{
-    BusProfile, CreateRideArgs, Gps, JourneyApproval, Ticket, create_ride_body,
-    journey_access_point_body, parse_approval, parse_ticket,
+    ActiveRideTicket, BusProfile, CreateRideArgs, Gps, JourneyApproval, Ticket, create_ride_body,
+    journey_access_point_body, parse_active_ride, parse_approval, parse_ticket,
 };
 pub use routes::{
     BusRoute, BusStop, Operator, ValidatedPair, parse_operators, parse_route_list,
