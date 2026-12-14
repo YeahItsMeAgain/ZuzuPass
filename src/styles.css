@@ -1218,8 +1218,15 @@ select.input {
 }
 
 /* Fullscreen ticket presentation (header hidden, QR is the hero). */
+.ticket-screen {
+  min-height: calc(100dvh - 52px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .ticket-screen .ticket-qr-wrap {
-  width: min(92vw, 440px);
+  width: min(92vw, 520px, 82dvh);
   margin-left: auto;
   margin-right: auto;
 }

@@ -67,16 +67,6 @@ function diagTime(tsSeconds: number): string {
   return new Date(tsSeconds * 1000).toLocaleTimeString([], { hour12: false });
 }
 
-function formatExpiryDate(iso: string, nowMs: number): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const sameDay = d.toDateString() === new Date(nowMs).toDateString();
-  return sameDay
-    ? time
-    : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
-}
-
 function formatCreatedTime(createdAt: number): string {
   const d = new Date(createdAt);
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -234,33 +224,29 @@ type CreateError =
   | { kind: "loggedout"; message: string }
   | { kind: "generic"; message: string };
 
+function ticketExpiryMs(session: TicketSession): number | null {
+  const t = session.result.ticket;
+  if (typeof t.expiryMs === "number" && Number.isFinite(t.expiryMs)) {
+    return t.expiryMs;
+  }
+  const secs = parseTimeLeftSeconds(t.timeLeftForActiveRide, session.createdAt);
+  return secs === null ? null : session.createdAt + secs * 1000;
+}
+
 function ticketExpiry(session: TicketSession, nowMs: number): {
   expired: boolean;
   value: string;
 } {
-  const parsedSeconds = parseTimeLeftSeconds(
-    session.result.ticket.timeLeftForActiveRide,
-    session.createdAt,
-  );
-  if (parsedSeconds === null) {
-    // No usable duration field: derive remaining time from the
-    // server expiry instant instead of ever printing it raw.
-    const expiryMs = session.result.ticket.date
-      ? Date.parse(session.result.ticket.date)
-      : NaN;
-    if (Number.isFinite(expiryMs)) {
-      const remaining = (expiryMs - session.createdAt) / 1000;
-      if (remaining <= 0) return { expired: true, value: "Expired" };
-      return { expired: false, value: formatDuration(remaining) };
-    }
-    return {
-      expired: false,
-      value: `Time left unavailable · created ${formatCreatedTime(session.createdAt)}`,
-    };
+  const expiryMs = ticketExpiryMs(session);
+  if (expiryMs !== null) {
+    const remaining = (expiryMs - nowMs) / 1000;
+    if (remaining <= 0) return { expired: true, value: "Expired" };
+    return { expired: false, value: formatDuration(remaining) };
   }
-  const remaining = parsedSeconds - (nowMs - session.createdAt) / 1000;
-  if (remaining <= 0) return { expired: true, value: "Expired" };
-  return { expired: false, value: formatDuration(remaining) };
+  return {
+    expired: false,
+    value: `Time left unavailable · created ${formatCreatedTime(session.createdAt)}`,
+  };
 }
 
 export default function App() {
@@ -325,8 +311,7 @@ export default function App() {
   const [createError, setCreateError] = useState<CreateError | null>(null);
   const [ticketSession, setTicketSession] = useState<TicketSession | null>(null);
   const [ticketDiscarded, setTicketDiscarded] = useState(false);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [copiedDebug, setCopiedDebug] = useState<CopyState>("");
+  const [, setConfirmDiscard] = useState(false);
   const [qrError, setQrError] = useState(false);
   const [copiedError, setCopiedError] = useState<CopyState>("");
 
@@ -556,7 +541,12 @@ export default function App() {
   // re-post the ongoing notification. False when already expired.
   function adoptRecoveredTicket(
     profile: BusProfile,
-    ticket: { journeyQr: string; timeLeftForActiveRide?: unknown; date?: string },
+    ticket: {
+      journeyQr: string;
+      timeLeftForActiveRide?: unknown;
+      date?: string;
+      expiryMs?: number;
+    },
     createdAt: number,
     via: string,
   ): boolean {
@@ -574,6 +564,7 @@ export default function App() {
           journeyQr: ticket.journeyQr,
           timeLeftForActiveRide: ticket.timeLeftForActiveRide,
           date: ticket.date,
+          expiryMs: ticket.expiryMs,
         },
         approvalRaw: null,
         createRaw: null,
@@ -581,6 +572,17 @@ export default function App() {
       qrDataUrl: "",
       createdAt,
     };
+    // Derive the true expiry when not supplied: duration is a total
+    // from creation for locally created tickets (journal recovery),
+    // while server recovery passes expiryMs explicitly because its
+    // TimeLeft value is remaining-at-fetch, not a total.
+    if (session.result.ticket.expiryMs === undefined) {
+      const secs = parseTimeLeftSeconds(
+        session.result.ticket.timeLeftForActiveRide,
+        createdAt,
+      );
+      if (secs !== null) session.result.ticket.expiryMs = createdAt + secs * 1000;
+    }
     if (ticketExpiry(session, Date.now()).expired) return false;
     setTicketSession(session);
     setTicketDiscarded(false);
@@ -592,6 +594,7 @@ export default function App() {
         timeLeftForActiveRide: ticket.timeLeftForActiveRide,
         date: ticket.date,
         createdAt,
+        expiryMs: session.result.ticket.expiryMs,
       })
       .catch(() => {});
     void platform
@@ -636,12 +639,15 @@ export default function App() {
     };
     const parsedDate = t.date ? Date.parse(t.date) : NaN;
     const createdAt = Number.isFinite(parsedDate) ? parsedDate : Date.now();
+    const fetchedAt = Date.now();
+    const remSecs = parseTimeLeftSeconds(t.timeLeftForActiveRide, fetchedAt);
     const ok = adoptRecoveredTicket(
       profile,
       {
         journeyQr: t.journeyQr,
         timeLeftForActiveRide: t.timeLeftForActiveRide,
         date: t.date,
+        expiryMs: remSecs !== null ? fetchedAt + remSecs * 1000 : undefined,
       },
       createdAt,
       "server-recovery",
@@ -677,12 +683,18 @@ export default function App() {
         await restoreActiveRideFromServer();
         return;
       }
+      if (stored.expiryMs === undefined) {
+        // Pre-expiryMs stored tickets misderive expiry from
+        // remaining-at-fetch; refresh from the server first.
+        if (await restoreActiveRideFromServer()) return;
+      }
       const ok = adoptRecoveredTicket(
         stored.profile,
         {
           journeyQr: stored.journeyQr,
           timeLeftForActiveRide: stored.timeLeftForActiveRide,
           date: stored.date,
+          expiryMs: stored.expiryMs,
         },
         stored.createdAt,
         "restore",
@@ -1612,10 +1624,16 @@ export default function App() {
     const createdAt = Date.now();
     setTicketDiscarded(false);
     setConfirmDiscard(false);
-    setCopiedDebug("");
+    const durSecs = parseTimeLeftSeconds(res.ticket.timeLeftForActiveRide, createdAt);
     const session: TicketSession = {
       profile: profileSnapshot,
-      result: res,
+      result: {
+        ...res,
+        ticket: {
+          ...res.ticket,
+          expiryMs: durSecs !== null ? createdAt + durSecs * 1000 : undefined,
+        },
+      },
       qrDataUrl: "",
       createdAt,
     };
@@ -1628,6 +1646,7 @@ export default function App() {
         timeLeftForActiveRide: res.ticket.timeLeftForActiveRide,
         date: res.ticket.date,
         createdAt,
+        expiryMs: session.result.ticket.expiryMs,
       })
       .catch(() => {});
     void platform
@@ -1668,22 +1687,6 @@ export default function App() {
     } catch (e) {
       setHomeActionError(errorText(e));
     }
-  }
-
-  async function copyDebugJson() {
-    if (!ticketSession) return;
-    const ok = await copyText(
-      JSON.stringify(
-        {
-          approvalRaw: ticketSession.result.approvalRaw,
-          createRideRequest: ticketSession.result.createRideRequest,
-          createRaw: ticketSession.result.createRaw,
-        },
-        null,
-        2,
-      ),
-    );
-    setCopiedDebug(ok ? "ok" : "fail");
   }
 
   async function copyErrorText() {
@@ -1809,7 +1812,6 @@ export default function App() {
     setTicketSession(null);
     setTicketDiscarded(true);
     setConfirmDiscard(false);
-    setCopiedDebug("");
     setScreen("home");
   }
 
@@ -1859,18 +1861,6 @@ export default function App() {
     ticketSession && !ticketDiscarded
       ? ticketExpiry(ticketSession, now)
       : null;
-
-  const debugJson = ticketSession
-    ? JSON.stringify(
-        {
-          approvalRaw: ticketSession.result.approvalRaw,
-          createRideRequest: ticketSession.result.createRideRequest,
-          createRaw: ticketSession.result.createRaw,
-        },
-        null,
-        2,
-      )
-    : "";
 
   function renderScanError() {
     if (!scanError) return null;
@@ -3040,66 +3030,14 @@ export default function App() {
       ) : null}
 
       {screen === "ticket" && ticketSession ? (
-        <section className="screen ticket-screen">
-          <button
-            type="button"
-            className="btn btn-ghost btn-small btn-back"
-            aria-label="Back to saved buses"
-            onClick={() => {
-              setConfirmDiscard(false);
-              setScreen("home");
-            }}
-          >
-            ← My buses
-          </button>
-
-          <div className="ticket-route">
-            {ticketSession.profile.label ? (
-              <span className="ticket-route-label">
-                {ticketSession.profile.label}
-              </span>
-            ) : null}
-            <span className="ticket-route-dir">
-              <span className="picker-route-dirmark">To</span>
-              <span className="plaintext">
-                {ticketSession.profile.destinationName}
-              </span>
-            </span>
-            <span className="ticket-route-sub">
-              <span className="picker-route-dirmark">From</span>
-              <span className="plaintext">
-                {ticketSession.profile.boardingPointName}
-              </span>
-            </span>
-          </div>
-
-          {ticketExpiry(ticketSession, now).expired ? (
-            <h2 className="ticket-expired-title">Ticket expired</h2>
-          ) : null}
-
-          <div className="ticket-expiry">
-            <span className="expiry-label">Time left</span>
-            <span
-              className={`expiry-value${
-                ticketExpiry(ticketSession, now).expired
-                  ? " expiry-value-expired"
-                  : ""
-              }`}
-            >
-              {ticketExpiry(ticketSession, now).value}
-            </span>
-            {ticketSession.result.ticket.date &&
-            parseTimeLeftSeconds(
-              ticketSession.result.ticket.timeLeftForActiveRide,
-              ticketSession.createdAt,
-            ) !== null ? (
-              <span className="expiry-date">
-                until{" "}
-                {formatExpiryDate(ticketSession.result.ticket.date, now)}
-              </span>
-            ) : null}
-          </div>
-
+        <section
+          className="screen ticket-screen"
+          aria-label="Ticket QR code. Tap anywhere to go back."
+          onClick={() => {
+            setConfirmDiscard(false);
+            setScreen("home");
+          }}
+        >
           {ticketSession.qrDataUrl ? (
             <div
               className={`qr-wrap ticket-qr-wrap${
@@ -3113,7 +3051,10 @@ export default function App() {
               />
             </div>
           ) : qrError ? (
-            <div className="qr-wrap ticket-qr-wrap">
+            <div
+              className="qr-wrap ticket-qr-wrap"
+              onClick={(e) => e.stopPropagation()}
+            >
               <p className="error-text">Couldn&apos;t draw the QR code.</p>
               <button
                 type="button"
@@ -3129,61 +3070,6 @@ export default function App() {
               <span className="spinner" aria-hidden="true" />
             </div>
           )}
-          <p className="qr-hint">Show this to the driver.</p>
-
-          <button
-            type="button"
-            className="btn btn-secondary btn-block ticket-done"
-            onClick={() => {
-              setConfirmDiscard(false);
-              setScreen("home");
-            }}
-          >
-            Done
-          </button>
-
-          {confirmDiscard ? (
-            <div className="confirm-row ticket-discard-row">
-              <button
-                type="button"
-                className="btn btn-danger-confirm"
-                onClick={discardTicket}
-              >
-                Tap again to discard
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-small"
-                onClick={() => setConfirmDiscard(false)}
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-danger-quiet btn-block ticket-discard"
-              onClick={() => setConfirmDiscard(true)}
-            >
-              Discard ticket
-            </button>
-          )}
-
-          <details className="debug-details developer-details">
-            <summary>Developer details</summary>
-            <button
-              type="button"
-              className="btn btn-ghost btn-small"
-              onClick={() => void copyDebugJson()}
-            >
-              {copiedDebug === "ok"
-                ? "Debug JSON copied ✓"
-                : copiedDebug === "fail"
-                  ? "Copy failed — long-press the text below"
-                  : "Copy debug JSON"}
-            </button>
-            <pre className="debug-pre selectable">{debugJson}</pre>
-          </details>
         </section>
       ) : null}
 

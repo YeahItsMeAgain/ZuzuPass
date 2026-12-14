@@ -92,6 +92,9 @@ export interface TicketInfo {
   journeyQr: string;
   timeLeftForActiveRide?: unknown;
   date?: string;
+  /** True expiry instant (epoch ms). Server `date` is the ride
+   * creation time, NOT expiry — always derive expiry from this. */
+  expiryMs?: number;
 }
 
 export interface RunResult {
@@ -115,6 +118,7 @@ export interface StoredActiveTicket {
   timeLeftForActiveRide?: unknown;
   date?: string;
   createdAt: number;
+  expiryMs?: number;
 }
 
 /** Active ride recovered from rides/lastActiveRide (mirrors
