@@ -783,32 +783,54 @@ export default function App() {
   }
 
   async function decodeQrFromImageFile(file: File): Promise<string | null> {
-    const url = URL.createObjectURL(file);
+    // Preferred path: createImageBitmap goes through the platform image
+    // decoders (HEIC/HEIF included on Android) and applies EXIF
+    // orientation. The blob <img> path fails with "could not load image"
+    // on HEIC gallery photos in some WebViews, so it is only a fallback.
+    let objectUrl: string | null = null;
+    let bitmap: ImageBitmap | null = null;
     try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error("could not load image"));
-        el.src = url;
-      });
+      let source: ImageBitmap | HTMLImageElement;
+      let srcW = 0;
+      let srcH = 0;
+      try {
+        if (typeof createImageBitmap !== "function") throw new Error("unsupported");
+        bitmap = await createImageBitmap(
+          file,
+          { imageOrientation: "from-image" } as ImageBitmapOptions,
+        );
+        source = bitmap;
+        srcW = bitmap.width;
+        srcH = bitmap.height;
+      } catch {
+        objectUrl = URL.createObjectURL(file);
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error("could not load image"));
+          el.src = objectUrl as string;
+        });
+        source = img;
+        srcW = img.naturalWidth;
+        srcH = img.naturalHeight;
+      }
+      if (!srcW || !srcH) throw new Error("could not load image");
       const maxDim = 1600;
-      const scale = Math.min(
-        1,
-        maxDim / Math.max(img.naturalWidth, img.naturalHeight),
-      );
-      const w = Math.max(1, Math.round(img.naturalWidth * scale));
-      const h = Math.max(1, Math.round(img.naturalHeight * scale));
+      const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+      const w = Math.max(1, Math.round(srcW * scale));
+      const h = Math.max(1, Math.round(srcH * scale));
       const canvas = document.createElement("canvas");
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       if (!ctx) return null;
-      ctx.drawImage(img, 0, 0, w, h);
+      ctx.drawImage(source, 0, 0, w, h);
       const data = ctx.getImageData(0, 0, w, h);
       const res = jsQR(data.data, w, h, { inversionAttempts: "attemptBoth" });
       return res?.data ?? null;
     } finally {
-      URL.revokeObjectURL(url);
+      bitmap?.close();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     }
   }
 
@@ -830,7 +852,13 @@ export default function App() {
       });
     } catch (e) {
       diagNoteLine("scan", `image import failed: ${shortErrorText(errorText(e))}`);
-      setScanError(errorText(e));
+      const isHeic =
+        /heic|heif/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
+      setScanError(
+        isHeic
+          ? "Couldn't read that HEIC photo — take a screenshot of the QR code instead, or choose a JPG/PNG photo."
+          : errorText(e),
+      );
     }
   }
 
