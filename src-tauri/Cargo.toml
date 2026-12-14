@@ -1,6 +1,6 @@
 [package]
 name = "zuzupass"
-version = "0.1.0"
+version = "1.0.0"
 description = "ZuzuPass — Tauri companion shell for the ZUZU bus scan flow (skeleton)"
 authors = ["ZuzuPass contributors"]
 edition = "2024"

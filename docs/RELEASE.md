@@ -1,5 +1,11 @@
 # Release checklist — ZuzuPass
 
+> **Release builds only.** Debug Android builds are not produced in this
+> project. Use `scripts/release.sh` (runs the gate, then builds the signed
+> arm64 release APK and writes `ZuzuPass-v<version>-<date>.apk` +
+> `.sha256` in the project root). The script refuses `--debug` and fails
+> fast when signing env vars are missing.
+
 Work through this list in order for every release. Do not tag or publish
 until every step passes.
 

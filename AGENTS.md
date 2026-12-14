@@ -37,6 +37,8 @@ first on a fresh checkout.
   never call `invoke` directly.
 - Network and token handling live Rust-side only — never in webview
   storage.
+- Release builds only: use `scripts/release.sh` (signed, arm64).
+  Never produce debug Android builds (`--debug` is refused by the script).
 - Never reuse the `il.idf.zuzu` package name or a `zuzu://` deep-link
   scheme. Identifier is `io.github.yeahitsmeagain.zuzupass`
   (treat as permanent once anything is installed from it).
