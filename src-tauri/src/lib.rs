@@ -1552,15 +1552,30 @@ mod commands {
 
     /// Recover the server-side active ride (official
     /// GetActiveRideThunk: GET rides/lastActiveRide?languageCode=he,
-    /// dispatched at app-data load). Some only when the payload
-    /// carries a journeyQr.
+    /// dispatched at app-data load). Falls back to lastBusRide.
+    /// Some only when a payload carries the QR (journeyQr /
+    /// passengerReference — the ticket screen renders the latter).
     #[tauri::command]
     pub async fn fetch_active_ride(
         app: tauri::AppHandle,
         state: State<'_, AppState>,
     ) -> Result<Option<ActiveRideTicket>, String> {
         let v = authed_get(&app, &state, "rides/lastActiveRide?languageCode=he").await?;
-        Ok(parse_active_ride(&v))
+        if let Some(t) = parse_active_ride(&v) {
+            diag_log(
+                &state,
+                "ticket",
+                "fetch_active_ride: recovered via lastActiveRide".to_string(),
+            );
+            return Ok(Some(t));
+        }
+        diag_log(
+            &state,
+            "ticket",
+            "fetch_active_ride: no QR in lastActiveRide, trying lastBusRide".to_string(),
+        );
+        let v2 = authed_get(&app, &state, "rides/lastBusRide").await?;
+        Ok(parse_active_ride(&v2))
     }
 
     /// Official feature flags (fn15638 startup fetch of

@@ -354,7 +354,12 @@ fn coord_of(v: &Value) -> Option<f64> {
 /// when the payload actually carries a journeyQr — the server may omit
 /// it, in which case the QR is not recoverable server-side.
 pub fn parse_active_ride(v: &Value) -> Option<ActiveRideTicket> {
-    let journey_qr = find_string(v, "journeyQr")?;
+    // The ticket screen renders activeRide.passengerReference as its
+    // QR code (createRide stores journeyQr into that state field);
+    // the raw active-ride payload carries the QR under either name.
+    let journey_qr = find_string(v, "journeyQr")
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| find_string(v, "passengerReference").filter(|s| s.trim().len() >= 10))?;
     if journey_qr.trim().is_empty() {
         return None;
     }
@@ -777,5 +782,12 @@ mod tests {
         assert_eq!(t.route_short_name.as_deref(), Some("575"));
         // No journeyQr anywhere -> not recoverable server-side.
         assert!(parse_active_ride(&json!({"data":{"activeRide":{"boardingPoint":"x"}}})).is_none());
+        // Ticket-screen shape: QR carried as passengerReference.
+        let v2 = json!({"data":{"activeRide":{"boardingPoint":"תחנה מרכזית כפ''ס/רציפים","address":"סבידור","passengerReference":"1234567890123456789012345678901234567890123250","routeShortName":"575"},"TimeLeftForActiveInMs":20000000,"date":"2026-01-01T00:00:00.000Z"}});
+        let t2 = parse_active_ride(&v2).unwrap();
+        assert_eq!(
+            t2.journey_qr,
+            "1234567890123456789012345678901234567890123250"
+        );
     }
 }
