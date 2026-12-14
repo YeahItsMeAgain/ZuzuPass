@@ -253,7 +253,6 @@ class MainActivity : TauriActivity() {
           .setContentIntent(openPi)
           .setCustomContentView(collapsed)
           .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-          .addAction(0, "Close ticket", closePi)
           .build()
     return try {
       getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification)
