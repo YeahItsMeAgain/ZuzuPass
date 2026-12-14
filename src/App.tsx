@@ -789,6 +789,18 @@ export default function App() {
     // on HEIC gallery photos in some WebViews, so it is only a fallback.
     let objectUrl: string | null = null;
     let bitmap: ImageBitmap | null = null;
+    // HEIC/HEIF gallery photos: many Android WebViews cannot decode
+    // them through createImageBitmap/<img> at all, so transcode to
+    // JPEG in-page first (lazy WASM chunk, only paid on HEIC picks).
+    let workFile: Blob = file;
+    try {
+      const { isHeic, heicTo } = await import("heic-to");
+      if (await isHeic(file)) {
+        workFile = await heicTo({ blob: file, type: "image/jpeg", quality: 0.92 });
+      }
+    } catch {
+      // Not HEIC (or transcoder unavailable): original file below.
+    }
     try {
       let source: ImageBitmap | HTMLImageElement;
       let srcW = 0;
@@ -796,14 +808,14 @@ export default function App() {
       try {
         if (typeof createImageBitmap !== "function") throw new Error("unsupported");
         bitmap = await createImageBitmap(
-          file,
+          workFile,
           { imageOrientation: "from-image" } as ImageBitmapOptions,
         );
         source = bitmap;
         srcW = bitmap.width;
         srcH = bitmap.height;
       } catch {
-        objectUrl = URL.createObjectURL(file);
+        objectUrl = URL.createObjectURL(workFile);
         const img = await new Promise<HTMLImageElement>((resolve, reject) => {
           const el = new Image();
           el.onload = () => resolve(el);
