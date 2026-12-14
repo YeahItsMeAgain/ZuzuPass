@@ -1171,12 +1171,32 @@ select.input {
 /* Ticket screen */
 
 .ticket-route {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   text-align: center;
   margin: 16px 0 0;
   overflow-wrap: anywhere;
+}
+
+.ticket-route-label {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-bottom: 4px;
+}
+
+.ticket-route-dir {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ticket-route-sub {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.4;
 }
 
 .ticket-expired-title {

@@ -12,6 +12,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.RemoteViews
@@ -25,6 +27,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
+  private var pendingNotifTitle: String? = null
+  private var pendingNotifText: String? = null
 
   // Notification "Close ticket" action lands here: cancel the ongoing
   // notification and tell the web app to discard the active ticket.
@@ -119,8 +123,20 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
-    fun showTicketNotification(title: String, text: String) {
-      runOnUiThread { showTicketNotificationInternal(title, text) }
+    fun showTicketNotification(title: String, text: String): String {
+      val latch = CountDownLatch(1)
+      var out = "error:timeout" // latch countDown/await gives visibility
+      runOnUiThread {
+        out =
+          try {
+            showTicketNotificationInternal(title, text)
+          } catch (e: Throwable) {
+            "error:" + e.javaClass.simpleName + ":" + (e.message ?: "")
+          }
+        latch.countDown()
+      }
+      latch.await(5, TimeUnit.SECONDS)
+      return out
     }
 
     @JavascriptInterface
@@ -149,9 +165,50 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  private fun showTicketNotificationInternal(title: String, text: String) {
+  override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<out String>,
+    grantResults: IntArray,
+  ) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == 7331) {
+      val granted =
+        grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+      val t = pendingNotifTitle
+      val x = pendingNotifText
+      pendingNotifTitle = null
+      pendingNotifText = null
+      if (granted && t != null) {
+        try {
+          postTicketNotification(t, x ?: "")
+        } catch (_: Throwable) {
+          // Repost is best-effort; next ticket creation retries.
+        }
+      }
+    }
+  }
+
+  private fun showTicketNotificationInternal(title: String, text: String): String {
     ensureTicketChannel()
-    maybeRequestNotificationPermission()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted =
+        ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+          PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        pendingNotifTitle = title
+        pendingNotifText = text
+        ActivityCompat.requestPermissions(
+          this,
+          arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+          7331,
+        )
+        return "permission-requested"
+      }
+    }
+    return postTicketNotification(title, text)
+  }
+
+  private fun postTicketNotification(title: String, text: String): String {
     val openIntent =
         Intent(this, MainActivity::class.java).apply {
           flags =
@@ -198,7 +255,28 @@ class MainActivity : TauriActivity() {
           .setStyle(NotificationCompat.DecoratedCustomViewStyle())
           .addAction(0, "Close ticket", closePi)
           .build()
-    getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification)
+    return try {
+      getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification)
+      "posted"
+    } catch (e: Throwable) {
+      // Custom-layout inflation can fail on some OEMs; fall back to a
+      // plain ongoing notification (expanded-view Close action still
+      // present) rather than no notification at all.
+      val plain =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+          .setSmallIcon(R.mipmap.ic_launcher_foreground)
+          .setContentTitle(title.ifBlank { "ZuzuPass ticket" })
+          .setContentText(text)
+          .setOngoing(true)
+          .setOnlyAlertOnce(true)
+          .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+          .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+          .setContentIntent(openPi)
+          .addAction(0, "Close ticket", closePi)
+          .build()
+      getSystemService(NotificationManager::class.java).notify(NOTIF_ID, plain)
+      "posted-plain:" + e.javaClass.simpleName
+    }
   }
 
   private fun hideTicketNotificationInternal() {
@@ -211,21 +289,6 @@ class MainActivity : TauriActivity() {
       if (nm.getNotificationChannel(CHANNEL_ID) == null) {
         nm.createNotificationChannel(
           NotificationChannel(CHANNEL_ID, "Active ticket", NotificationManager.IMPORTANCE_LOW)
-        )
-      }
-    }
-  }
-
-  private fun maybeRequestNotificationPermission() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      val granted =
-        ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
-          PackageManager.PERMISSION_GRANTED
-      if (!granted) {
-        ActivityCompat.requestPermissions(
-          this,
-          arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-          7331,
         )
       }
     }

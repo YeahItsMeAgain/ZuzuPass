@@ -277,7 +277,9 @@ export function createMockPlatform(): Platform {
       return { lat: 32.200307, lon: 34.891094 };
     },
     async setTicketFullscreen(): Promise<void> {},
-    async showTicketNotification(): Promise<void> {},
+    async showTicketNotification(): Promise<string> {
+      return "mock";
+    },
     async hideTicketNotification(): Promise<void> {},
     async openUrl(url: string): Promise<void> {
       window.open(url, "_blank");

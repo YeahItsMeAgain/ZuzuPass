@@ -299,7 +299,10 @@ pub struct Ticket {
 pub fn parse_ticket(v: &Value) -> Result<Ticket, String> {
     let journey_qr = find_string(v, "journeyQr")
         .ok_or_else(|| format!("createRide response has no journeyQr: {v}"))?;
-    let time_left = find_number(v, "TimeLeftForActiveRide");
+    // Live server field is TimeLeftForActiveInMs (milliseconds,
+    // diag17: 28800000 = 8h); older fixtures used TimeLeftForActiveRide.
+    let time_left =
+        find_number(v, "TimeLeftForActiveInMs").or_else(|| find_number(v, "TimeLeftForActiveRide"));
     let date = find_string(v, "date");
     Ok(Ticket {
         journey_qr,
@@ -668,6 +671,9 @@ mod tests {
     #[test]
     fn parse_ticket_shapes() {
         let t1 = parse_ticket(&json!({"data":{"journeyQr":"ABC123","TimeLeftForActiveRide":3600,"date":"2026-12-13T07:00:00"}})).unwrap();
+        // Live shape (diag17): milliseconds under the InMs key.
+        let tms = parse_ticket(&json!({"TimeLeftForActiveInMs":28800000,"date":"2026-01-01T00:00:00.000Z","journeyQr":"XYZ","newKm":1.5})).unwrap();
+        assert_eq!(tms.time_left_for_active_ride, Some(json!(28800000)));
         assert_eq!(t1.journey_qr, "ABC123");
         assert_eq!(t1.time_left_for_active_ride, Some(json!(3600)));
         let t2 = parse_ticket(&json!({"payload":{"data":{"journeyQr":"XYZ"}}}))

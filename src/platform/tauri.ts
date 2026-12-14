@@ -25,7 +25,7 @@ declare global {
   interface Window {
     ZuzuPassNative?: {
       setTicketFullscreen(on: boolean): void;
-      showTicketNotification(title: string, text: string): void;
+      showTicketNotification(title: string, text: string): string;
       hideTicketNotification(): void;
     };
   }
@@ -238,11 +238,11 @@ export function createTauriPlatform(invoke: InvokeFn): Platform {
         /* bridge unavailable (desktop/webview without the activity) */
       }
     },
-    async showTicketNotification(title: string, text: string): Promise<void> {
+    async showTicketNotification(title: string, text: string): Promise<string> {
       try {
-        nativeBridge()?.showTicketNotification(title, text);
-      } catch {
-        /* bridge unavailable */
+        return nativeBridge()?.showTicketNotification(title, text) ?? "bridge-absent";
+      } catch (e) {
+        return `bridge-error:${errorText(e)}`;
       }
     },
     async hideTicketNotification(): Promise<void> {

@@ -240,11 +240,19 @@ function ticketExpiry(session: TicketSession, nowMs: number): {
     session.createdAt,
   );
   if (parsedSeconds === null) {
+    // No usable duration field: derive remaining time from the
+    // server expiry instant instead of ever printing it raw.
+    const expiryMs = session.result.ticket.date
+      ? Date.parse(session.result.ticket.date)
+      : NaN;
+    if (Number.isFinite(expiryMs)) {
+      const remaining = (expiryMs - session.createdAt) / 1000;
+      if (remaining <= 0) return { expired: true, value: "Expired" };
+      return { expired: false, value: formatDuration(remaining) };
+    }
     return {
       expired: false,
-      value:
-        session.result.ticket.date ??
-        `Time left unavailable · created ${formatCreatedTime(session.createdAt)}`,
+      value: `Time left unavailable · created ${formatCreatedTime(session.createdAt)}`,
     };
   }
   const remaining = parsedSeconds - (nowMs - session.createdAt) / 1000;
@@ -1455,10 +1463,13 @@ export default function App() {
     };
     setTicketSession(session);
     setScreen("ticket");
-    void platform.showTicketNotification(
-      profileSnapshot.label || "ZuzuPass ticket",
-      `${profileSnapshot.boardingPointName} → ${profileSnapshot.destinationName}`,
-    );
+    void platform
+      .showTicketNotification(
+        profileSnapshot.label || "ZuzuPass ticket",
+        `${profileSnapshot.boardingPointName} → ${profileSnapshot.destinationName}`,
+      )
+      .then((status) => diagNoteLine("ticket", `notification: ${status}`))
+      .catch(() => {});
     void generateTicketQr(session);
   }
 
@@ -2768,14 +2779,25 @@ export default function App() {
             ← My buses
           </button>
 
-          <p className="ticket-route">
-            {ticketSession.profile.label
-              ? `${ticketSession.profile.label} · `
-              : ""}
-            From{" "}
-            {ticketSession.profile.boardingPointName} → To{" "}
-            {ticketSession.profile.destinationName}
-          </p>
+          <div className="ticket-route">
+            {ticketSession.profile.label ? (
+              <span className="ticket-route-label">
+                {ticketSession.profile.label}
+              </span>
+            ) : null}
+            <span className="ticket-route-dir">
+              <span className="picker-route-dirmark">To</span>
+              <span className="plaintext">
+                {ticketSession.profile.destinationName}
+              </span>
+            </span>
+            <span className="ticket-route-sub">
+              <span className="picker-route-dirmark">From</span>
+              <span className="plaintext">
+                {ticketSession.profile.boardingPointName}
+              </span>
+            </span>
+          </div>
 
           {ticketExpiry(ticketSession, now).expired ? (
             <h2 className="ticket-expired-title">Ticket expired</h2>

@@ -184,7 +184,7 @@ export interface Platform {
   setTicketFullscreen(on: boolean): Promise<void>;
   /** Ongoing ticket notification (tap opens the ticket fullscreen,
    * "Close ticket" action discards it via a window event). */
-  showTicketNotification(title: string, text: string): Promise<void>;
+  showTicketNotification(title: string, text: string): Promise<string>;
   hideTicketNotification(): Promise<void>;
   /** Open Android location settings so the user can turn Location on. */
   openLocationSettings(): Promise<void>;
