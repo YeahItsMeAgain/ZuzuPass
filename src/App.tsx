@@ -844,19 +844,136 @@ export default function App() {
         srcH = img.naturalHeight;
       }
       if (!srcW || !srcH) throw new Error("could not load image");
-      const maxDim = 1600;
-      const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
-      const w = Math.max(1, Math.round(srcW * scale));
-      const h = Math.max(1, Math.round(srcH * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return null;
-      ctx.drawImage(source, 0, 0, w, h);
-      const data = ctx.getImageData(0, 0, w, h);
-      const res = jsQR(data.data, w, h, { inversionAttempts: "attemptBoth" });
-      return res?.data ?? null;
+      // Multi-attempt decode: real bus-sticker photos (glare,
+      // perspective, full-res camera frames) sit near jsQR's detection
+      // edge, so fall through scales/engines/binarization/rotations
+      // before giving up. First digit-shaped candidate wins (bus
+      // codes are digits); any other text is kept as last resort.
+      const draw = (maxDim: number, rotateDeg = 0): ImageData | null => {
+        const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+        const sw = Math.max(1, Math.round(srcW * scale));
+        const sh = Math.max(1, Math.round(srcH * scale));
+        const swapped = rotateDeg === 90 || rotateDeg === 270;
+        const canvas = document.createElement("canvas");
+        canvas.width = swapped ? sh : sw;
+        canvas.height = swapped ? sw : sh;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return null;
+        if (rotateDeg) {
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate((rotateDeg * Math.PI) / 180);
+          ctx.drawImage(source, -sw / 2, -sh / 2, sw, sh);
+        } else {
+          ctx.drawImage(source, 0, 0, sw, sh);
+        }
+        return ctx.getImageData(0, 0, canvas.width, canvas.height);
+      };
+      const tryJsQr = (data: ImageData | null): string | null => {
+        if (!data) return null;
+        try {
+          const res = jsQR(data.data, data.width, data.height, {
+            inversionAttempts: "attemptBoth",
+          });
+          return res?.data ?? null;
+        } catch {
+          return null;
+        }
+      };
+      const tryZxing = async (data: ImageData | null): Promise<string | null> => {
+        if (!data) return null;
+        try {
+          const {
+            QRCodeReader,
+            RGBLuminanceSource,
+            BinaryBitmap,
+            HybridBinarizer,
+            DecodeHintType,
+            BarcodeFormat,
+          } = await import("@zxing/library");
+          const hints = new Map() as Map<any, any>;
+          hints.set(DecodeHintType.TRY_HARDER, true);
+          hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.QR_CODE]);
+          const bmp = new BinaryBitmap(
+            new HybridBinarizer(
+              new RGBLuminanceSource(data.data, data.width, data.height),
+            ),
+          );
+          return new QRCodeReader().decode(bmp, hints).getText();
+        } catch {
+          return null;
+        }
+      };
+      const binarize = (data: ImageData): ImageData => {
+        const { width, height } = data;
+        const gray = new Uint8ClampedArray(width * height);
+        const hist = new Array<number>(256).fill(0);
+        for (let i = 0, j = 0; i < data.data.length; i += 4, j++) {
+          const g = Math.round(
+            0.299 * data.data[i] + 0.587 * data.data[i + 1] + 0.114 * data.data[i + 2],
+          );
+          gray[j] = g;
+          hist[g]++;
+        }
+        let sum = 0;
+        for (let i = 0; i < 256; i++) sum += i * hist[i];
+        let sumB = 0;
+        let wB = 0;
+        let maxVar = -1;
+        let thr = 140;
+        for (let i = 0; i < 256; i++) {
+          wB += hist[i];
+          if (!wB) continue;
+          const wF = width * height - wB;
+          if (!wF) break;
+          sumB += i * hist[i];
+          const mB = sumB / wB;
+          const mF = (sum - sumB) / wF;
+          const between = wB * wF * (mB - mF) * (mB - mF);
+          if (between > maxVar) {
+            maxVar = between;
+            thr = i;
+          }
+        }
+        const out = new ImageData(width, height);
+        for (let j = 0, i = 0; j < gray.length; j++, i += 4) {
+          const v = gray[j] > thr ? 255 : 0;
+          out.data[i] = v;
+          out.data[i + 1] = v;
+          out.data[i + 2] = v;
+          out.data[i + 3] = 255;
+        }
+        return out;
+      };
+      let fallbackText: string | null = null;
+      const accept = (text: string | null, via: string): string | null => {
+        const t = text?.trim() ?? "";
+        if (!t) return null;
+        if (/^\d{14,200}$/.test(t)) {
+          diagNoteLine("scan", `image import: decoded via ${via}`);
+          return t;
+        }
+        fallbackText ??= t;
+        return null;
+      };
+      let hit = accept(tryJsQr(draw(1600)), "jsqr-1600");
+      if (hit) return hit;
+      hit = accept(await tryZxing(draw(3200)), "zxing-native");
+      if (hit) return hit;
+      hit = accept(tryJsQr(draw(3200)), "jsqr-native");
+      if (hit) return hit;
+      const binData = draw(2200);
+      if (binData) {
+        const bin = binarize(binData);
+        hit = accept(tryJsQr(bin), "jsqr-binarized");
+        if (hit) return hit;
+        hit = accept(await tryZxing(bin), "zxing-binarized");
+        if (hit) return hit;
+      }
+      hit = accept(await tryZxing(draw(1600, 90)), "zxing-rot90");
+      if (hit) return hit;
+      hit = accept(await tryZxing(draw(1600, 270)), "zxing-rot270");
+      if (hit) return hit;
+      return fallbackText;
     } finally {
       bitmap?.close();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
