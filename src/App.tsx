@@ -1296,8 +1296,46 @@ export default function App() {
         "he",
         fix,
       );
-      if (routes.length > 0) {
-        setPickerRoutes(routes);
+      // The server's search is GPS-anchored: anchored at one terminus
+      // it may return only the direction departing there (live diag:
+      // search "575" anchored at Kfar Saba returned route 5272 only,
+      // anchored mid-route it returned 5272+5273). Re-run the same
+      // text search anchored at the first hit's destination terminus
+      // and merge by routeId so the opposite direction also appears.
+      let merged = routes;
+      const destStop = routes[0]?.stops?.[routes[0].stops.length - 1];
+      if (
+        destStop &&
+        Number.isFinite(destStop.lat) &&
+        Number.isFinite(destStop.lon) &&
+        (Math.abs(destStop.lat - fix.lat) > 0.005 ||
+          Math.abs(destStop.lon - fix.lon) > 0.005)
+      ) {
+        try {
+          const more = await platform.searchBusRoutes(
+            pickerFilter.trim(),
+            agency,
+            "he",
+            { lat: destStop.lat, lon: destStop.lon },
+          );
+          const seen = new Set(merged.map((r) => String(r.routeId)));
+          for (const r of more) {
+            if (!seen.has(String(r.routeId))) {
+              seen.add(String(r.routeId));
+              merged = [...merged, r];
+            }
+          }
+          diagNoteLine(
+            "picker",
+            `search merge: anchor1=${routes.length} anchor2=${more.length} ` +
+              `merged=${merged.length} ids=${merged.map((r) => String(r.routeId)).join(",")}`,
+          );
+        } catch {
+          // Keep the first-anchor results.
+        }
+      }
+      if (merged.length > 0) {
+        setPickerRoutes(merged);
       } else {
         setSearchHint("No routes matched that search — showing nearby routes");
       }

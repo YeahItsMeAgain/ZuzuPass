@@ -123,6 +123,40 @@ const RAW_ROUTES: RawRoute[] = [
       },
     ],
   },
+  {
+    agencyId: 15,
+    departureStation: "מסוף שכונה ירוקה",
+    destinationStation: "תחנה מרכזית כפר סבא",
+    lineCatalogNumber: "14248",
+    lineDirection: 2,
+    nearestStop: GLILOT,
+    routeId: 15108,
+    routeShortName: "575",
+    stops: [
+      {
+        description: "מסוף שכונה ירוקה",
+        id: 42035,
+        lat: "32.200307",
+        lon: "34.891094",
+        stopCode: 26863,
+      },
+      {
+        description: "צומת הראשונים",
+        id: 29461,
+        lat: "32.138581",
+        lon: "34.835513",
+        stopCode: 20303,
+      },
+      GLILOT,
+      {
+        description: "תחנה מרכזית כפר סבא",
+        id: 37525,
+        lat: "32.055908",
+        lon: "34.779085",
+        stopCode: 21256,
+      },
+    ],
+  },
 ];
 
 function toStop(raw: RawStop): BusStop {
@@ -280,7 +314,12 @@ export function createMockPlatform(): Platform {
         ) ??
         RAW_ROUTES.find((r) => r.routeShortName === routeShortName) ??
         RAW_ROUTES[0];
-      return [toRoute(raw)];
+      const variants = RAW_ROUTES.filter(
+        (r) =>
+          r.routeShortName === raw.routeShortName &&
+          sameId(r.lineCatalogNumber, raw.lineCatalogNumber),
+      );
+      return (variants.length > 0 ? variants : [raw]).map(toRoute);
     },
     async validateRouteStops(
       pairs: [unknown, unknown, unknown][],
