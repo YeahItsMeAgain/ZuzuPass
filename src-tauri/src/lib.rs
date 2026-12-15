@@ -1450,13 +1450,30 @@ mod commands {
         let epoch = epoch_secs();
         let journal = state.diag.lock().map(|j| j.clone()).unwrap_or_default();
         let diagnostics_json = serde_json::to_string_pretty(&journal).map_err(|e| e.to_string())?;
-        // Release tag parsed from BUILD_STAMP ("... release#NN") so
-        // meta + filename prove which app release produced the zip.
+        // Release tag taken from BUILD_STAMP (the git tag itself,
+        // e.g. "v1.0.14"; legacy "... release#NN" stamps still parse)
+        // so meta + filename prove which app release made the zip.
         let release_tag = build_stamp
-            .rsplit("release#")
-            .next()
-            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
-            .map(|s| format!("r{s}"))
+            .split_whitespace()
+            .map(|t| {
+                t.trim_matches(|c: char| {
+                    !c.is_ascii_alphanumeric() && c != '.' && c != '-' && c != '_'
+                })
+            })
+            .find(|t| {
+                t.len() > 2
+                    && t.starts_with('v')
+                    && t.as_bytes()[1].is_ascii_digit()
+                    && t.contains('.')
+            })
+            .map(|t| t.to_string())
+            .or_else(|| {
+                build_stamp
+                    .rsplit("release#")
+                    .next()
+                    .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                    .map(|s| format!("r{s}"))
+            })
             .unwrap_or_else(|| "unknown".to_string());
         let filename = format!("ZuzuPass-diagnostics-{release_tag}.zip");
         let meta = json!({
