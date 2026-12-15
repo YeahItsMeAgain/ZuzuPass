@@ -16,7 +16,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
-import android.widget.RemoteViews
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
@@ -232,15 +231,9 @@ class MainActivity : TauriActivity() {
           closeIntent,
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    // Collapsed custom content puts a visible Close button on the
-    // notification itself (Kav-style); the expanded view keeps the
-    // standard action below. Tap anywhere else opens the ticket.
-    val collapsed =
-        RemoteViews(packageName, R.layout.notification_ticket).apply {
-          setTextViewText(R.id.notif_title, title.ifBlank { "ZuzuPass ticket" })
-          setTextViewText(R.id.notif_text, text)
-          setOnClickPendingIntent(R.id.notif_close, closePi)
-        }
+    // Standard notification with the small Close action button
+    // (user preference over the earlier custom-layout pill).
+    // Tap anywhere else opens the ticket fullscreen.
     val notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
           .setSmallIcon(R.mipmap.ic_launcher_foreground)
@@ -251,16 +244,14 @@ class MainActivity : TauriActivity() {
           .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
           .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
           .setContentIntent(openPi)
-          .setCustomContentView(collapsed)
-          .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+          .addAction(0, "Close", closePi)
           .build()
     return try {
       getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification)
       "posted"
     } catch (e: Throwable) {
-      // Custom-layout inflation can fail on some OEMs; fall back to a
-      // plain ongoing notification (expanded-view Close action still
-      // present) rather than no notification at all.
+      // Defensive retry with a fresh identical builder rather than
+      // no notification at all.
       val plain =
         NotificationCompat.Builder(this, CHANNEL_ID)
           .setSmallIcon(R.mipmap.ic_launcher_foreground)
@@ -271,7 +262,7 @@ class MainActivity : TauriActivity() {
           .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
           .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
           .setContentIntent(openPi)
-          .addAction(0, "Close ticket", closePi)
+          .addAction(0, "Close", closePi)
           .build()
       getSystemService(NotificationManager::class.java).notify(NOTIF_ID, plain)
       "posted-plain:" + e.javaClass.simpleName

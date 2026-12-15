@@ -1,6 +1,6 @@
 [package]
 name = "zuzu_core"
-version = "1.0.12"
+version = "1.0.13"
 description = "Headless scan/base36/EAN-13 core for ZuzuPass"
 edition = "2024"
 
