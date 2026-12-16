@@ -39,7 +39,14 @@ pub fn run() {
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {
-                    if url.as_str().starts_with(http::FRONTEND_URL) {
+                    // Exact callback only (a prefix match would accept
+                    // zuzupass://auth-callbackXYZ from any app/page).
+                    let url_str = url.as_str();
+                    let is_callback = url_str == http::FRONTEND_URL
+                        || url_str
+                            .strip_prefix(http::FRONTEND_URL)
+                            .is_some_and(|rest| rest.starts_with(['/', '?', '#']));
+                    if is_callback {
                         let _ = handle.emit("auth-callback", url.to_string());
                     }
                 }

@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use tauri::State;
 
-use crate::diag::{purge_old_diag_zips, redact_value, truncate_chars};
+use crate::diag::{purge_old_diag_zips, redact_value, scrub_secrets_text, truncate_chars};
 use crate::http::{DIAG_TEXT_MAX_CHARS, axios_query_encode};
 use crate::state::{AppState, DiagEntry};
 use crate::storage::data_dir;
@@ -157,7 +157,6 @@ pub async fn diag_run_probes(
                 "UseGtfsTables",
                 "BusSelectRoute",
                 "GpsDisturbances",
-                "definitely_not_a_flag_xyz",
             ],
         ),
     ] {
@@ -323,8 +322,9 @@ pub async fn diag_run_probes(
                 all_candidates.extend(suggest_candidates);
 
                 // 2) search variants (wire text = base36(utf8(text)),
-                //    fn15234): stored routeId text, empty text, then the
-                //    first suggest/near candidate's routeShortName.
+                //    fn15234): stored routeId text, then the first
+                //    suggest/near candidate's routeShortName. (No empty-text
+                //    variant: the official client never sends one.)
                 let mut variants: Vec<(&str, String)> = Vec::new();
                 if let Some(rid) = profile
                     .route_id
@@ -334,7 +334,6 @@ pub async fn diag_run_probes(
                 {
                     variants.push(("routeId", rid));
                 }
-                variants.push(("empty", String::new()));
                 let short_for_search = suggest_short.clone().or_else(|| {
                     all_candidates
                         .iter()
@@ -539,7 +538,10 @@ pub fn diag_export_zip(
 ) -> Result<String, String> {
     let epoch = epoch_secs();
     let journal = state.diag.snapshot();
-    let diagnostics_json = serde_json::to_string_pretty(&journal).map_err(|e| e.to_string())?;
+    // Scrub again at export: entries journaled by older builds may
+    // still contain ticket QRs / login tickets in message text.
+    let diagnostics_json =
+        scrub_secrets_text(&serde_json::to_string_pretty(&journal).map_err(|e| e.to_string())?);
     // Release tag taken from BUILD_STAMP (the git tag itself,
     // e.g. "v1.0.14"; legacy "... release#NN" stamps still parse)
     // so meta + filename prove which app release made the zip.

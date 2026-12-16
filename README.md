@@ -81,7 +81,8 @@
    destination.
 2. **Create a ticket.** Pick a saved bus just before boarding and confirm.
    ZuzuPass logins go through your own IDF account in the system browser;
-   tokens never leave the device (see [Privacy](#privacy--security)).
+   tokens stay in Rust-side storage, never in the webview (see
+  [Privacy](#privacy--security)).
 3. **Show the ticket.** The fresh server-issued QR appears fullscreen. The
    remaining validity counts down on Home, and the ongoing notification
    keeps the ticket one tap away until it expires or you close it.
@@ -96,18 +97,18 @@ Grab the latest signed arm64 APK from
 [GitHub Releases](https://github.com/YeahItsMeAgain/ZuzuPass/releases) and
 sideload it. All releases are signed with the same key, so updates install
 in place over previous versions. The footer of the app shows the release
-tag (e.g. `ZuzuPass · v1.0.15`) so you always know which build you're on.
+tag (e.g. `ZuzuPass · v1.0.18`) so you always know which build you're on.
 
 ## Quick start
 
 Prerequisites:
 
-- **Node.js 20+** and npm
-- **Rust** (stable; the crates use edition 2024). For Android builds also:
+- **Node.js 20 or >= 22** and npm
+- **Rust >= 1.85** (the crates use edition 2024). For Android builds also:
   `rustup target add aarch64-linux-android`
 - **JDK 21** (for Android builds; set `JAVA_HOME`)
-- **Android SDK and NDK** (for Android builds; set `ANDROID_HOME` and
-  `NDK_HOME`)
+- **Android SDK (platform 37) and NDK** (for Android builds; set
+  `ANDROID_HOME` and `NDK_HOME`)
 
 ```bash
 npm ci
@@ -144,10 +145,13 @@ account needed.
 
 - Access/refresh tokens and saved profiles live **only on-device, in Rust-side
   storage** in the app-local data dir (mode `0600` where the OS supports it) —
-  never in webview storage, and **never included in diagnostics exports**.
-- Diagnostics journal entries and exports are **redacted** (token values are
-  scrubbed) before they are stored or exported. Treat exported bundles as
-  sensitive anyway and share them only when troubleshooting.
+  never in webview storage, and **never included in diagnostics exports**
+  (the export ZIP does contain `profiles.json` — your saved bus data, no
+  tokens).
+- Diagnostics journal entries and exports are **redacted**: token values,
+  ticket QR payloads, login tickets, and CSRF values are scrubbed when
+  journaled and again at export. Treat exported bundles as sensitive
+  anyway and share them only when troubleshooting.
 - **No analytics, no ads, no tracking.** The network is used only for login,
   route lookups, ticket approval/creation, and diagnostics probes.
 - Release signing keys and passwords live outside the repo (see
@@ -163,6 +167,7 @@ account needed.
 ├── docs/
 │   ├── BUILD.md
 │   ├── RELEASE.md
+│   ├── THIRD_PARTY.md
 │   └── screenshots/      # README screenshots (browser mock)
 ├── scripts/
 │   ├── check.sh          # Host gate: fmt, clippy, core tests, tsc, Vite build
@@ -193,4 +198,5 @@ account needed.
 In active development. Android is the primary target; the desktop shell and
 browser UI exist for development.
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). Third-party notices:
+[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).

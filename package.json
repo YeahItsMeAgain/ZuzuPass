@@ -1,8 +1,11 @@
 {
   "name": "zuzupass",
   "private": true,
-  "version": "1.0.17",
+  "version": "1.0.18",
   "type": "module",
+  "engines": {
+    "node": "^20.0.0 || >=22.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

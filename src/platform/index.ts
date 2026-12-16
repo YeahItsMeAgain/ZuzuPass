@@ -19,7 +19,13 @@ function runningInTauri(): boolean {
 }
 
 export function createPlatform(call: InvokeFn = invoke): Platform {
-  return runningInTauri() ? createTauriPlatform(call) : createMockPlatform();
+  if (runningInTauri()) return createTauriPlatform(call);
+  // The browser mock must never silently take over a production build:
+  // outside Tauri there is no safe fallback, so fail loudly instead.
+  if (import.meta.env.DEV) return createMockPlatform();
+  throw new Error(
+    "ZuzuPass must run inside the Tauri shell (browser mock is dev-only)",
+  );
 }
 
 /** The platform the app is running against. */

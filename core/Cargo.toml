@@ -1,8 +1,9 @@
 [package]
 name = "zuzu_core"
-version = "1.0.17"
+version = "1.0.18"
 description = "Headless scan/base36/EAN-13 core for ZuzuPass"
 edition = "2024"
+rust-version = "1.85"
 
 [lib]
 name = "zuzu_core"

@@ -11,12 +11,15 @@ until every step passes.
 
 ## 1. Bump the version
 
-- [ ] Set the new version (e.g. `0.2.0`) in `package.json`.
-- [ ] Set the **same** version in `src-tauri/tauri.conf.json`.
-- [ ] Bump the stamp in `src/buildInfo.ts` — change the `BUILD_STAMP` string
-      exactly once per APK build (e.g. `build <YYYY-MM-DD> release#<n>`), so
-      the running build is identifiable from the footer on the phone.
-- [ ] The release tag will be `v<version>` and must match both files.
+- [ ] Set the new version (e.g. `1.0.18`) in **all** of: `package.json`,
+      `src-tauri/tauri.conf.json`, `core/Cargo.toml`, `src-tauri/Cargo.toml`.
+- [ ] Refresh the lockfiles: `npm install --package-lock-only --ignore-scripts`
+      (package-lock) and let Cargo update both `Cargo.lock` files on the next
+      build/check.
+- [ ] Set `BUILD_STAMP` in `src/buildInfo.ts` to the git tag itself
+      (`"v<version>"`) — the footer and the diagnostics ZIP name are derived
+      from it, so it must match the tag exactly.
+- [ ] The release tag will be `v<version>` and must match all of the above.
 
 ## 2. Pass the host gate
 
@@ -51,32 +54,26 @@ Release signing is environment-driven; no secret lives in the repo.
 
 ## 4. Build the release APK
 
-- [ ] Source the env file and build for `aarch64`:
+- [ ] Build through `scripts/release.sh` (it sources
+      `~/.config/zuzupass/release.env` when present, runs the host gate, and
+      fails fast naming any missing signing variable):
 
       ```bash
-      set -a
-      . ~/.config/zuzupass/release.env
-      set +a
-      npm run tauri android build -- --apk --target aarch64
+      ./scripts/release.sh
+      APK=ZuzuPass-v<version>-<date>.apk
       ```
 
-      The build fails naming any signing variable that is missing.
-
-- [ ] Locate the produced APK (Tauri/Gradle output under
-      `src-tauri/gen/android/`), e.g.:
-
-      ```bash
-      find src-tauri/gen/android -name '*.apk' -print
-      APK=<path from above>
-      ```
+      The signed APK and its `.sha256` sidecar land in the project root.
 
 ## 5. Verify the APK
 
 - [ ] Verify the signature and confirm the signer certificate is the
-      expected release certificate:
+      expected release certificate (SHA-256
+      `3f9d7e260f2d55821cafda69427f09407943ad001b3eb410e4bcd88976300f96`):
 
       ```bash
-      apksigner verify --print-certs "$APK"
+      java -jar "$ANDROID_HOME"/build-tools/*/lib/apksigner.jar \
+        verify --print-certs "$APK"
       ```
 
 - [ ] Record the checksum and keep it with the release artifacts:
@@ -93,11 +90,11 @@ Release signing is environment-driven; no secret lives in the repo.
 
 - [ ] Review `git status --short` — only the version/stamp bumps should be
       staged (see "Never commit" below).
-- [ ] Commit the version bump, then tag and push:
+- [ ] Commit the version bump, then tag (annotated) and push:
 
       ```bash
-      git tag v<version>
-      git push
+      git tag -a v<version> -m "ZuzuPass v<version>"
+      git push origin main
       git push origin v<version>
       ```
 
@@ -113,6 +110,8 @@ Release signing is environment-driven; no secret lives in the repo.
   `key.properties`
 - `~/.config/zuzupass/release.env`, any other `.env` file, or any
   password/token value
-- On-device app data, including stored tokens/profiles (`tokens.json`)
+- On-device app data, including stored tokens/profiles (`tokens.json`,
+  `profiles.json`, `active_ticket.json`) and diagnostics exports
+  (`ZuzuPass-diagnostics-*.zip`)
 - Built APKs/AABs (`*.apk`, `*.aab`) — these are gitignored; distribute
   them only as GitHub Release assets

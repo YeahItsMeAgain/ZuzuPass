@@ -5,3 +5,4 @@
 *.apk binary
 *.aab binary
 *.keystore binary
+*.bat text eol=crlf

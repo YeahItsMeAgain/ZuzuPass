@@ -68,22 +68,27 @@ pub(crate) fn load_profiles(app: &tauri::AppHandle) -> Vec<BusProfile> {
 impl AppState {
     /// In-memory tokens first, then the on-disk copy (cached on read).
     pub(crate) fn load_tokens(&self, app: &tauri::AppHandle) -> Option<Tokens> {
-        if let Some(t) = self.tokens.lock().unwrap().clone() {
+        if let Some(t) = self
+            .tokens
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
             return Some(t);
         }
         let t: Option<Tokens> = tokens_path(app).ok().and_then(|p| read_json(&p));
         if let Some(ref v) = t {
-            *self.tokens.lock().unwrap() = Some(v.clone());
+            *self.tokens.lock().unwrap_or_else(|e| e.into_inner()) = Some(v.clone());
         }
         t
     }
 
     pub(crate) fn store_tokens(&self, app: &tauri::AppHandle, t: &Tokens) -> Result<(), String> {
-        *self.tokens.lock().unwrap() = Some(t.clone());
+        *self.tokens.lock().unwrap_or_else(|e| e.into_inner()) = Some(t.clone());
         write_json(&tokens_path(app)?, t)
     }
 
     pub(crate) fn clear_tokens(&self) {
-        *self.tokens.lock().unwrap() = None;
+        *self.tokens.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }

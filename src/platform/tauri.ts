@@ -275,7 +275,16 @@ export function createTauriPlatform(invoke: InvokeFn): Platform {
     },
     async onAuthCallback(cb: () => void): Promise<() => void> {
       return onOpenUrl((urls) => {
-        if (urls.some((u) => u.startsWith("zuzupass://"))) cb();
+        if (
+          urls.some(
+            (u) =>
+              u === "zuzupass://auth-callback" ||
+              u.startsWith("zuzupass://auth-callback/") ||
+              u.startsWith("zuzupass://auth-callback?") ||
+              u.startsWith("zuzupass://auth-callback#"),
+          )
+        )
+          cb();
       });
     },
     async diagJournal(): Promise<DiagEntry[]> {

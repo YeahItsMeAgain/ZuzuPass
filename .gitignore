@@ -42,3 +42,15 @@ src-tauri/gen/android/buildSrc/build/
 src-tauri/gen/android/buildSrc/.gradle/
 src-tauri/gen/schemas/
 docs/archive/
+
+# On-device app data and diagnostics exports — never commit
+tokens.json
+profiles.json
+active_ticket.json
+ZuzuPass-diagnostics-*.zip
+diagnostics/
+credentials.json
+service-account.json
+google-services.json
+id_rsa*
+id_ed25519*

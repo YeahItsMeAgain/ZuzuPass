@@ -1,9 +1,10 @@
 [package]
 name = "zuzupass"
-version = "1.0.17"
+version = "1.0.18"
 description = "ZuzuPass — Tauri companion shell for the ZUZU bus scan flow (skeleton)"
 authors = ["ZuzuPass contributors"]
 edition = "2024"
+rust-version = "1.85"
 
 [lib]
 # The `_lib` suffix keeps the lib name unique vs the bin (Windows issue,

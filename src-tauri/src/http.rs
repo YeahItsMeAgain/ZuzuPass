@@ -311,7 +311,7 @@ impl AppState {
         let access = data
             .get("accessToken")
             .and_then(|x| x.as_str())
-            .ok_or_else(|| format!("refresh response missing accessToken: {v}"))?
+            .ok_or_else(|| "refresh response missing accessToken".to_string())?
             .to_owned();
         let refresh = data
             .get("refreshToken")

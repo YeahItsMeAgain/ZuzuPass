@@ -57,6 +57,31 @@ function formatCoord(value: number): string {
   return value.toFixed(5);
 }
 
+// Clipboard/export scrub for credential-shaped JSON keys. The journal
+// redacts these at write time now; this also covers entries journaled
+// by older builds that still hold a live ticket QR in message text.
+const DIAG_SCRUB_KEYS = [
+  "journeyQr",
+  "passengerReference",
+  "accessToken",
+  "refreshToken",
+  "ticket",
+  "uuid",
+  "csrf-token",
+  "authorization",
+];
+function scrubDiagSecrets(text: string): string {
+  let out = text;
+  for (const k of DIAG_SCRUB_KEYS) {
+    out = out.replace(
+      new RegExp(`"${k}"\\s*:\\s*"[^"]*"`, "g"),
+      `"${k}":"***"`,
+    );
+  }
+  out = out.replace(/"([^"]*token[^"]*)"\s*:\s*"[^"]*"/gi, '"$1":"***"');
+  return out;
+}
+
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -573,7 +598,7 @@ export default function App() {
       createdAt,
     };
     // Derive the true expiry when not supplied: duration is a total
-    // from creation for locally created tickets (journal recovery),
+    // from creation for locally created tickets,
     // while server recovery passes expiryMs explicitly because its
     // TimeLeft value is remaining-at-fetch, not a total.
     if (session.result.ticket.expiryMs === undefined) {
@@ -1758,60 +1783,6 @@ export default function App() {
     }
   }
 
-  // Safety net: rescan this process's journal for the last
-  // createRide 200 response (it contains journeyQr) and restore
-  // that ticket. Only works until the app process restarts.
-  async function doRecoverFromJournal() {
-    setDiagError("");
-    setDiagSummary("");
-    try {
-      await runBusy("Recovering ticket…", async () => {
-        for (const e of [...diagEntries].reverse()) {
-          if (!e.message.includes("createRide") || !e.message.includes("200")) continue;
-          const m = e.message.match(/"journeyQr"\s*:\s*"([^"]+)"/);
-          if (!m) continue;
-          const tl = e.message.match(/"TimeLeftForActiveInMs"\s*:\s*(\d+)/);
-          const dt = e.message.match(/"date"\s*:\s*"([^"]+)"/);
-          const createdLine = [...diagEntries]
-            .reverse()
-            .find((x) => x.kind === "ticket" && x.message.startsWith("created for "));
-          const label = createdLine?.message.slice("created for ".length);
-          const profile =
-            profiles.find((p) => p.label === label) ??
-            profiles[profiles.length - 1];
-          if (!profile) {
-            throw new Error(
-              "no saved bus to attach the recovered ticket to — add one first (Home → Add a bus)",
-            );
-          }
-          const createdAt = dt ? Date.parse(dt[1]) : Date.now();
-          const ok = adoptRecoveredTicket(
-            profile,
-            {
-              journeyQr: m[1],
-              timeLeftForActiveRide: tl ? Number(tl[1]) : undefined,
-              date: dt?.[1],
-            },
-            Number.isFinite(createdAt) ? createdAt : Date.now(),
-            "journal-recovery",
-          );
-          if (!ok) throw new Error("recovered ticket is already expired");
-          setDiagSummary(
-            "Active ticket recovered from the log. Home shows it — tap Show ticket.",
-          );
-          return;
-        }
-        throw new Error(
-          "no created ticket found in the current log (the log resets when the app restarts)",
-        );
-      });
-    } catch (e) {
-      setDiagError(errorText(e));
-    } finally {
-      await loadDiag();
-    }
-  }
-
   async function doExportZip() {
     setDiagError("");
     setDiagPath("");
@@ -1829,7 +1800,9 @@ export default function App() {
   }
 
   async function copyDiagJson() {
-    const ok = await copyText(JSON.stringify(diagEntries, null, 2));
+    const ok = await copyText(
+      scrubDiagSecrets(JSON.stringify(diagEntries, null, 2)),
+    );
     setCopiedDiag(ok ? "ok" : "fail");
   }
 
@@ -3177,18 +3150,6 @@ export default function App() {
                 ? "Copy failed — long-press an entry to select it"
                 : "Copy diagnostics JSON"}
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-block btn-after-primary"
-            onClick={() => void doRecoverFromJournal()}
-            disabled={!!busy || diagEntries.length === 0}
-          >
-            Recover active ticket from log
-          </button>
-          <p className="hint">
-            Rescans this session&apos;s log for the last created
-            ticket&apos;s QR (only until the app restarts).
-          </p>
 
           <div className="diag-head-row">
             <h3 className="diag-head">Log</h3>

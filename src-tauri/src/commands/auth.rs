@@ -135,7 +135,10 @@ pub async fn login_exchange(
                 let _ = state.store_tokens(&app, &t);
             }
         }
-        Err(e) => eprintln!("checkAuth after login failed (continuing): {e}"),
+        Err(e) => state.log(
+            "auth",
+            format!("checkAuth after login failed (continuing): {e}"),
+        ),
     }
     Ok(AuthStatusDto {
         logged_in: !t.access_token.is_empty(),
