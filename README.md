@@ -1,37 +1,106 @@
-# ZuzuPass
+<p align="center">
+  <img src="assets/logos/logo4-bus-side-qr.png" alt="ZuzuPass logo — a green bus with a QR code in its window" width="160">
+</p>
 
-Save your regular buses once, then turn a fresh scan into a server-issued
-ride-ticket QR on your Android phone.
+<h1 align="center">ZuzuPass</h1>
 
-## What it does
+<p align="center">
+  <strong>Save your buses once. Turn a fresh scan into a server-issued ticket QR.</strong><br>
+  A personal Android companion for the IDF ZUZU bus network — no device
+  location, no fake-GPS apps, no ads or tracking.
+</p>
 
-1. **Save your buses.** Add a bus by scanning its validator QR/barcode with
-   the camera, importing a photo of the code, or pasting the code. Pick the
-   route, departure (first) stop, and destination once; the profile is saved
-   on-device and available offline.
-2. **Create a ticket.** Pick a saved bus and confirm. ZuzuPass requests a
-   fresh server approval for that ride, then calls `createRide`.
-3. **Show the ticket.** The server-issued ticket QR is shown fullscreen
-   (immersive, screen kept awake) for inspection, with its remaining time.
-   A persistent notification stays up while the ticket is active: tap it to
-   reopen the ticket, or use its **Close** action to discard the ticket.
-
-The daily flow needs no device location and no fake-GPS app: approval and
-`createRide` use the saved first-stop coordinates from the bus profile. A
-manual location for a single ride is available under Advanced.
-
-Diagnostics are on-device: view the journal, run server probes, copy the
-log as JSON, or export a ZIP bundle for troubleshooting.
-
-Build details live in [`docs/BUILD.md`](docs/BUILD.md); release steps are in
-[`docs/RELEASE.md`](docs/RELEASE.md).
+<p align="center">
+  <a href="https://github.com/YeahItsMeAgain/ZuzuPass/releases">Download the APK</a>
+  ·
+  <a href="#features">Features</a>
+  ·
+  <a href="#how-it-works">How it works</a>
+  ·
+  <a href="#quick-start">Build from source</a>
+  ·
+  <a href="#privacy--security">Privacy</a>
+</p>
 
 ## Screenshots
 
-_None yet._ Add screenshots of Home, ticket creation, and the fullscreen
-ticket here before a public release.
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/home.png" alt="Home screen with a saved Line 575 bus and a Create ticket button" width="220"><br>
+      <sub><strong>Saved buses</strong> — one tap to create a ticket</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/route-picker.png" alt="Route picker searching 575 and showing both directions" width="220"><br>
+      <sub><strong>Both directions</strong> — search finds the way there and back</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/create-confirm.png" alt="Create ticket confirmation with a per-ride destination override" width="220"><br>
+      <sub><strong>Confirm</strong> — destination defaults to the last stop</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/ticket.png" alt="Fullscreen ticket screen showing only the QR code" width="220"><br>
+      <sub><strong>Ticket</strong> — fullscreen, QR only</sub>
+    </td>
+  </tr>
+</table>
 
-## Prerequisites
+<sub>Screenshots are from the in-browser mock UI; line names and ticket data are samples.</sub>
+
+## Features
+
+- **Save your regular buses once** — by scanning the validator QR/barcode with
+  the camera, importing a photo of the code, or pasting the code. Pick the
+  route (both directions) and stops once; profiles are stored on-device and
+  available offline.
+- **One-tap tickets** — pick a saved bus, confirm, and ZuzuPass requests a
+  fresh server approval and calls `createRide`. The server-issued ticket QR
+  is shown fullscreen (immersive, screen kept awake) — nothing else on the
+  ticket screen but the code.
+- **No device location in the daily flow** — approval and `createRide` use
+  the saved first-stop coordinates from the bus profile. A manual location
+  for a single ride is available under Advanced, as an escape hatch.
+- **Persistent ticket notification** — an ongoing notification stays up while
+  the ticket is active: tap it to reopen the ticket fullscreen, or use its
+  small **Close** action to discard the ticket.
+- **Survives restarts** — the active ticket is persisted on-device and
+  restored (with its notification) after the app is killed; it can also be
+  recovered from the server if found first.
+- **Per-ride destination** — defaults to your saved destination, overridable
+  for a single ride at confirmation time.
+- **On-device diagnostics** — view the journal (newest first), run server
+  probes, copy the log, or export a single redacted ZIP bundle named after
+  the release tag (`ZuzuPass-diagnostics-vX.Y.Z.zip`).
+
+## How it works
+
+1. **Save your buses.** Add a bus from its validator code (camera scan, photo
+   import, or paste). Choose the route and direction, boarding stop, and
+   destination.
+2. **Create a ticket.** Pick a saved bus just before boarding and confirm.
+   ZuzuPass logins go through your own IDF account in the system browser;
+   tokens never leave the device (see [Privacy](#privacy--security)).
+3. **Show the ticket.** The fresh server-issued QR appears fullscreen. The
+   remaining validity counts down on Home, and the ongoing notification
+   keeps the ticket one tap away until it expires or you close it.
+
+ZuzuPass never constructs ticket codes itself — the QR payload always comes
+verbatim from the server's `createRide` response, exactly like the official
+app renders it.
+
+## Download
+
+Grab the latest signed arm64 APK from
+[GitHub Releases](https://github.com/YeahItsMeAgain/ZuzuPass/releases) and
+sideload it. All releases are signed with the same key, so updates install
+in place over previous versions. The footer of the app shows the release
+tag (e.g. `ZuzuPass · v1.0.15`) so you always know which build you're on.
+
+## Quick start
+
+Prerequisites:
 
 - **Node.js 20+** and npm
 - **Rust** (stable; the crates use edition 2024). For Android builds also:
@@ -40,20 +109,22 @@ ticket here before a public release.
 - **Android SDK and NDK** (for Android builds; set `ANDROID_HOME` and
   `NDK_HOME`)
 
-Tauri desktop host libraries are only needed for `npm run tauri dev`; the
-core tests and the browser UI need none of them.
-
-## Quick start
-
 ```bash
 npm ci
-./scripts/check.sh          # fmt, clippy (core), core tests, tsc, Vite build
-npm run tauri android build # Android build (signing: see docs/RELEASE.md)
+./scripts/check.sh      # host gate: fmt, clippy (core), core tests, tsc, Vite build
+./scripts/release.sh    # signed arm64 release APK -> ZuzuPass-v<version>-<date>.apk
 ```
 
-`scripts/check.sh` is the host gate: it reports PASS/FAIL per stage and
-does not build Android. For browser development, `npm run dev` serves the
-UI on <http://localhost:1420> against the in-browser mock platform.
+`scripts/check.sh` reports PASS/FAIL per stage and builds no Android.
+`scripts/release.sh` is the only sanctioned release path (release-only
+policy — debug builds are refused): it runs the gate, builds the signed APK,
+and writes a `.sha256` sidecar. Signing environment is documented in
+[`docs/RELEASE.md`](docs/RELEASE.md); build details in
+[`docs/BUILD.md`](docs/BUILD.md).
+
+For browser development, `npm run dev` serves the UI on
+<http://localhost:1420> against the in-browser mock platform — no device or
+account needed.
 
 ## Architecture
 
@@ -86,20 +157,24 @@ UI on <http://localhost:1420> against the in-browser mock platform.
 
 ```
 .
-├── core/               # Headless Rust domain logic + host tests
-├── scripts/
-│   └── check.sh        # Host gate: fmt, clippy, core tests, tsc, Vite build
-├── src/                # React + TypeScript UI
-│   ├── App.tsx         # Screens: home, add-scan, add-details,
-│   │                   #   create-confirm, ticket, diagnostics
-│   ├── buildInfo.ts    # BUILD_STAMP shown in the footer
-│   └── platform/       # Platform seam: types, Tauri impl, browser mock
-├── src-tauri/          # Tauri 2 shell (Rust commands, Android bridge)
-│   ├── gen/android/    # Generated Android project (created by Tauri CLI)
-│   └── tauri.conf.json
+├── assets/
+│   └── logos/            # Logo concepts; #4 is the shipped launcher icon
+├── core/                 # Headless Rust domain logic + host tests
 ├── docs/
 │   ├── BUILD.md
-│   └── RELEASE.md
+│   ├── RELEASE.md
+│   └── screenshots/      # README screenshots (browser mock)
+├── scripts/
+│   ├── check.sh          # Host gate: fmt, clippy, core tests, tsc, Vite build
+│   └── release.sh        # Signed release APK (release-only)
+├── src/                  # React + TypeScript UI
+│   ├── App.tsx           # Screens: home, add-scan, add-details,
+│   │                     #   create-confirm, ticket, diagnostics
+│   ├── buildInfo.ts      # BUILD_STAMP (git release tag) shown in the footer
+│   └── platform/         # Platform seam: types, Tauri impl, browser mock
+├── src-tauri/            # Tauri 2 shell (Rust commands, Android bridge)
+│   ├── gen/android/      # Generated Android project (created by Tauri CLI)
+│   └── tauri.conf.json
 ├── index.html
 ├── package.json
 └── vite.config.ts
