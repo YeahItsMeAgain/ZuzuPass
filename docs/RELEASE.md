@@ -100,7 +100,9 @@ Release signing is environment-driven; no secret lives in the repo.
 
 - [ ] Create a GitHub Release for tag `v<version>` titled with the version:
       summarize the changes and known issues, and attach the verified APK
-      and its `.sha256` file.
+      and its `.sha256` file. Write the notes to a file and pass
+      `--notes-file <path>` — `gh release create --notes "..."` does not
+      interpret `\n` escapes and would publish literal `\n` text.
 - [ ] Re-download the assets from the published Release and re-check the
       SHA-256 against the published checksum before announcing it.
 
