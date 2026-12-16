@@ -173,6 +173,14 @@ account needed.
 │   ├── buildInfo.ts      # BUILD_STAMP (git release tag) shown in the footer
 │   └── platform/         # Platform seam: types, Tauri impl, browser mock
 ├── src-tauri/            # Tauri 2 shell (Rust commands, Android bridge)
+│   ├── src/
+│   │   ├── lib.rs        # Builder + command handler registration
+│   │   ├── state.rs      # AppState + diagnostics journal
+│   │   ├── http.rs       # Backend client (auth refresh, CSRF, authed calls)
+│   │   ├── storage.rs    # On-device JSON persistence (tokens/profiles)
+│   │   ├── diag.rs       # Log redaction + ZIP purge helpers
+│   │   ├── util.rs       # Haversine + epoch helpers
+│   │   └── commands/     # auth / profiles / routes / diag / tickets
 │   ├── gen/android/      # Generated Android project (created by Tauri CLI)
 │   └── tauri.conf.json
 ├── index.html
