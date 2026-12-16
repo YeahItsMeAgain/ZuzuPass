@@ -342,8 +342,8 @@ export function createMockPlatform(): Platform {
     async cancelScan(): Promise<void> {},
     async openLocationSettings(): Promise<void> {},
     async getGps() {
-      // Kfar Saba (line 14 area), enough for browser testing.
-      return { lat: 32.200307, lon: 34.891094 };
+      // Generic sample fix for browser testing (no device GPS here).
+      return { lat: 32.0853, lon: 34.7818 };
     },
     async setTicketFullscreen(): Promise<void> {},
     async showTicketNotification(): Promise<string> {

@@ -13,8 +13,6 @@ import type {
   RunResult,
 } from "./platform";
 
-// Default destination: מסוף שכונה ירוקה, Kfar Saba (line 14 terminus).
-const GREEN_TERMINAL = { lat: 32.200307, lon: 34.891094 };
 const GPS_FRESH_MS = 60_000;
 /**
  * Last-resort `srcGPS` anchor for text search when neither a manual
@@ -280,8 +278,10 @@ export default function App() {
   const [timeLabel, setTimeLabel] = useState("");
   const [boardingName, setBoardingName] = useState("");
   const [destinationName, setDestinationName] = useState("");
-  const [destLat, setDestLat] = useState(String(GREEN_TERMINAL.lat));
-  const [destLon, setDestLon] = useState(String(GREEN_TERMINAL.lon));
+  // No default destination: empty until a destination stop is picked
+  // (its coordinates fill these in via applyDestinationStop).
+  const [destLat, setDestLat] = useState("");
+  const [destLon, setDestLon] = useState("");
   // Official route picker (add-details): suggest list, picked route
   // and its stops. Ids stay raw (numbers from the server).
   const [pickerRoutes, setPickerRoutes] = useState<BusRoute[]>([]);
@@ -845,8 +845,8 @@ export default function App() {
     setTimeLabel("");
     setBoardingName("");
     setDestinationName("");
-    setDestLat(String(GREEN_TERMINAL.lat));
-    setDestLon(String(GREEN_TERMINAL.lon));
+    setDestLat("");
+    setDestLon("");
     savedTrioRef.current = null;
     resetPicker();
     clearWizardMessages();
@@ -870,14 +870,10 @@ export default function App() {
     setBoardingName(p.boardingPointName ?? "");
     setDestinationName(p.destinationName ?? "");
     setDestLat(
-      Number.isFinite(p.destinationLat)
-        ? String(p.destinationLat)
-        : String(GREEN_TERMINAL.lat),
+      Number.isFinite(p.destinationLat) ? String(p.destinationLat) : "",
     );
     setDestLon(
-      Number.isFinite(p.destinationLon)
-        ? String(p.destinationLon)
-        : String(GREEN_TERMINAL.lon),
+      Number.isFinite(p.destinationLon) ? String(p.destinationLon) : "",
     );
     // Restore picker selections when the profile carries the trio.
     resetPicker();
@@ -898,14 +894,14 @@ export default function App() {
       setDepartureStop({
         id: p.departureStopId,
         description: depName,
-        lat: p.boardingLat ?? p.destinationLat ?? GREEN_TERMINAL.lat,
-        lon: p.boardingLon ?? p.destinationLon ?? GREEN_TERMINAL.lon,
+        lat: p.boardingLat ?? p.destinationLat ?? 0,
+        lon: p.boardingLon ?? p.destinationLon ?? 0,
       });
       setDestinationStop({
         id: p.destinationStopId,
         description: p.destinationName ?? "",
-        lat: p.destinationLat ?? GREEN_TERMINAL.lat,
-        lon: p.destinationLon ?? GREEN_TERMINAL.lon,
+        lat: p.destinationLat ?? 0,
+        lon: p.destinationLon ?? 0,
       });
     }
     clearWizardMessages();
@@ -2763,7 +2759,7 @@ export default function App() {
               <p className="hint" id="dest-coords-hint">
                 {destinationStop
                   ? "From the picked destination stop — editable before saving."
-                  : "Default: green terminal, Kfar Saba."}
+                  : "Pick a destination stop — its coordinates fill these in."}
               </p>
               {selectedRoute ? (
                 <p className="hint">
